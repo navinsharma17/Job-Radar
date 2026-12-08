@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Radar</title>
+<meta name="description" content="A personal job radar for senior UI/UX and product design roles in Saudi Arabia, the UAE, India and remote. It shows counts per region, verified openings with a fit score and a button that opens the exact job page, filters by region and job site, tracks each application's status, offers copy-ready answers for application forms, lists Saudi and UAE recruitment agencies with office contacts, gives copyable outreach messages, and builds instant search links for many job boards. Clean light dashboard in warm white with orange accents, an animated radar sweep and lifting job cards.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: fast, confident, a command centre for someone who must apply today
+   IDEA: an air-traffic radar console — each opening is a lit blip, each region a sector with its own count
+   PICTURE: live radar scope with region sectors, beside per-region counters you can tap
+   COLOUR and TYPE: deep indigo night #0d1030 with electric sky #4fb3e8, signal orange #ff7a1a for "apply now", mint #2fd39a for verified; Outfit + Inter
+   LAYOUT: console hero (counts + radar) → sticky filters → "apply first" strip → job grid → apply kit → board links */
+:root{color-scheme:light;--bg:#f6f5f2;--card:#ffffff;--card2:#f8f7f4;--ink:#16181d;--mut:#5f6470;--line:#e6e3dc;--sky:#14a38b;--or:#ff6a1a;--mint:#119a6c;--glow:0 12px 32px rgb(22 24 29/.08)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;transition:transform .15s,box-shadow .2s,background .2s}
+.btn:hover{transform:translateY(-1px);box-shadow:var(--glow)}.btn:active{transform:scale(.97)}
+.btn.pri{background:linear-gradient(135deg,#ff8a2a,#ff5e3a);border:0;color:#fff;box-shadow:0 8px 22px rgb(255 110 40/.35)}
+.h2{font-size:clamp(24px,3vw,34px)}.sub{color:var(--mut);margin:8px 0 0;max-width:66ch}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:radial-gradient(900px 420px at 90% 0%,#ffe6d5 0,transparent 60%),radial-gradient(700px 380px at 0% 100%,#e3f4ee 0,transparent 60%),#fffdfa;color:var(--ink);position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);background:#fff;border:1px solid var(--line);padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgb(22 24 29/.04)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 0 var(--mint);animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.hero h1{font-size:clamp(32px,4.8vw,54px);margin:16px 0 10px}
+.hero h1 b{background:linear-gradient(90deg,#ff6a1a,#e0457b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--mut);max-width:54ch;margin:0 0 22px;font-size:17px}
+.regions{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:10px}
+.rg{position:relative;text-align:left;cursor:pointer;border-radius:18px;padding:14px 14px 12px;border:1px solid var(--line);background:#fff;color:var(--ink);transition:transform .2s,border-color .2s,box-shadow .2s;overflow:hidden;box-shadow:0 2px 10px rgb(22 24 29/.04)}
+.rg:hover{transform:translateY(-3px);box-shadow:var(--glow)}
+.rg[aria-pressed=true]{border-color:var(--or);background:#fff4ec}
+.rg b{display:block;font:800 clamp(28px,3.6vw,40px)/1 Outfit,sans-serif}
+.rg span{font-size:13.5px;color:var(--mut)}.rg i{position:absolute;right:12px;top:12px;width:10px;height:10px;border-radius:50%}
+.rg small{display:block;font-size:12.5px;color:var(--or);font-weight:600;margin-top:2px;min-height:1em}
+.meta{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:14px;color:var(--mut)}
+.radar{position:relative;aspect-ratio:1;max-width:440px;width:100%;justify-self:center;color:#b9b4aa}
+.radar svg{width:100%;height:100%;display:block;overflow:visible}
+.sweep{transform-origin:200px 200px;animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.blip{animation:pop .6s ease-out both}.blip.new{animation:pop .6s ease-out both,blink 1.6s 1s infinite}
+@keyframes pop{from{opacity:0;transform:scale(.2)}}@keyframes blink{50%{opacity:.35}}
+@media(max-width:820px){.hero .wrap{grid-template-columns:1fr}.radar{max-width:300px;grid-row:2}}
+@media(max-width:520px){.regions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="band hero">
+ <div class="wrap">
+  <div>
+   <span class="eyebrow"><i class="dot"></i><span id="updated">Connecting to your job feed…</span></span>
+   <h1>Live design jobs, <b>checked and ready to apply</b></h1>
+   <p>Senior UI/UX and Product Designer openings matched to your 10 years in enterprise and SaaS. Every card opens the exact job page, checked before it's listed.</p>
+   <div class="regions" id="regions" role="group" aria-label="Region"></div>
+   <div class="meta"><span><b id="sNew">0</b> new since last visit</span><span><b id="sApplied">0</b> applied</span><span><b id="sTotal">0</b> open in total</span></div>
+  </div>
+  <div class="radar" aria-hidden="true"><svg viewBox="0 0 400 400" id="radar"></svg></div>
+ </div>
+</header>
+
+<style>
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:1 1 100%;padding-bottom:2px}
+.chip{flex:none;min-height:38px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;font-size:14.5px;transition:background .2s,color .2s,transform .15s}
+.chip small{opacity:.6;margin-left:4px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:active{transform:scale(.95)}
+.bar input,.bar select{min-height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.bar input{flex:1 1 220px}
+@media(max-width:600px){.bar{position:static}}
+</style>
+<nav class="band bar" style="padding-block:0" aria-label="Filters">
+ <div class="wrap">
+  <div class="chips" id="regchips" role="group" aria-label="Country"></div>
+  <div class="chips" id="sources" role="group" aria-label="Job site"></div>
+  <input id="q" type="search" placeholder="Search title, company, city, skill…" aria-label="Search jobs">
+  <select id="sort" aria-label="Sort"><option value="match">Best match</option><option value="new">Newest posted</option></select>
+  <select id="stf" aria-label="Status"><option value="">Open jobs</option><option value="todo">Not applied yet</option><option value="Saved">Saved</option><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Offer">Offer</option><option value="Not a fit">Not a fit</option><option value="Closed / not found">Closed / not found</option></select>
+ </div>
+</nav>
+
+<style>
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));gap:16px}
+.job{position:relative;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:12px;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,border-color .25s;animation:rise .45s ease-out both;overflow:hidden;isolation:isolate}
+.job::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgb(255 255 255/.10) 50%,transparent 70%);transform:translateX(-120%);transition:transform .8s;z-index:-1}
+.job:hover{transform:translateY(-4px);box-shadow:var(--glow);border-color:var(--sky)}.job:hover::after{transform:translateX(120%)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.job.isnew{border-color:var(--or)}
+.top{display:flex;gap:12px;align-items:flex-start}
+.logo{flex:none;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font:700 18px Outfit,sans-serif;color:#fff;box-shadow:inset 0 -6px 12px rgb(0 0 0/.18)}
+.ttl{flex:1}.job h3{font-size:18.5px}.co{color:var(--mut);font-size:14.5px;margin-top:3px}
+.ring{flex:none;width:54px;height:54px}
+.ring circle{fill:none;stroke-width:5.5}.ring .tr{stroke:var(--line)}.ring .fg{stroke-linecap:round;transition:stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1)}
+.ring text{font:700 15px Outfit,sans-serif;fill:var(--ink)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:12.5px;padding:3px 9px;border-radius:999px;background:var(--card2);border:1px solid var(--line);white-space:nowrap}
+.tag.new{background:var(--or);border-color:var(--or);color:#fff;font-weight:600}
+.tag.ok{color:var(--mint);border-color:color-mix(in srgb,var(--mint) 45%,transparent);background:color-mix(in srgb,var(--mint) 10%,transparent);font-weight:600}
+.why{font-size:14.5px;color:var(--mut);margin:0}
+.foot{display:flex;gap:8px;align-items:center;margin-top:auto;flex-wrap:wrap}
+.foot select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:0 10px;font-size:14.5px;flex:1 1 120px}
+.go{flex:1.4 1 170px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.go svg{transition:transform .2s}.go:hover svg{transform:translate(2px,-2px)}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin:18px 0 30px}
+.feat .job{background:linear-gradient(160deg,color-mix(in srgb,var(--or) 10%,var(--card)),var(--card));border-color:color-mix(in srgb,var(--or) 40%,var(--line))}
+.empty{padding:40px 20px;text-align:center;color:var(--mut);border:2px dashed var(--line);border-radius:18px}
+.sk{height:230px;border-radius:20px;background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.note{font-size:13.5px;color:var(--mut);margin:12px 0 0}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+</style>
+<main class="band"><div class="wrap">
+ <div class="hd"><h2 class="h2">Apply first</h2><span class="note" style="margin:0" id="feathint"></span></div>
+ <div class="feat" id="feat"></div>
+ <div class="hd" style="margin-bottom:16px"><h2 class="h2" id="listTitle">All openings</h2><span class="note" id="count" style="margin:0"></span></div>
+ <div class="list" id="list"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+ <p class="note"><b>Match score (the number in the ring, 0–100):</b> how closely the role fits you — seniority and years asked, SaaS/enterprise and design-system work, AI, and whether the location works for you. 90+ apply first · 80s strong · 70s worth a try.</p>
+ <p class="note"><b>Verified</b> means the job page was opened and the role was still open on that date. Jobs fill fast: if one has closed, set it to "Closed / not found" and it drops off.</p>
+</div></main>
+
+<style>
+.alt{background:var(--card);border-block:1px solid var(--line)}
+.kit{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px;margin-top:18px}
+.kv{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);transition:border-color .2s}
+.kv:hover{border-color:var(--sky)}
+.kv div{flex:1}.kv small{display:block;color:var(--mut);font-size:13px}.kv span{display:block;overflow-wrap:anywhere;font-size:15px}
+.kv button{flex:none;min-height:44px;min-width:70px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;transition:background .2s,color .2s,transform .15s}
+.kv button.done{background:var(--mint);color:#fff;border-color:var(--mint)}.kv button:active{transform:scale(.94)}
+.kv.wide{grid-column:1/-1}
+</style>
+<section class="band alt" id="kit"><div class="wrap">
+ <h2 class="h2">Apply kit — copy, paste, submit</h2>
+ <p class="sub">Everything application forms ask for, taken from your resume. Tap Copy and paste it into the form.</p>
+ <div class="kit" id="kitgrid"></div>
+</div></section>
+
+<style>
+.ag{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;margin-top:18px}
+.agc{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px;transition:transform .2s,box-shadow .2s}
+.agc:hover{transform:translateY(-3px);box-shadow:var(--glow)}
+.agc h3{font-size:19px}.agc .fx{font-size:14px;color:var(--mut)}
+.ofc{font-size:14.5px;display:grid;gap:4px;padding:10px 12px;background:var(--card2);border-radius:12px}
+.ofc b{font-size:13px;color:var(--mut);font-weight:600}
+.ofc a{text-decoration:none;color:var(--ink);font-weight:500}.ofc a:hover{color:var(--or)}
+.agl{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.agl a{flex:1 1 130px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;border-radius:11px;border:1px solid var(--line);text-decoration:none;font-weight:600;font-size:14.5px;transition:border-color .2s,background .2s}
+.agl a:hover{border-color:var(--or);background:#fff4ec}
+.msgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;margin-top:18px}
+.msg{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.msg pre{white-space:pre-wrap;font:15px/1.55 Inter,sans-serif;background:var(--card2);border-radius:12px;padding:12px;margin:0;flex:1}
+.msg small{color:var(--mut)}
+</style>
+<section class="band" id="agencies"><div class="wrap">
+ <h2 class="h2">Recruitment agencies — Saudi Arabia &amp; UAE</h2>
+ <p class="sub">Agencies that fill senior tech, digital and product design roles in the Gulf. Register your CV with each, then email or call the office and ask for the Technology &amp; Digital team. Their design jobs are also picked up by the hourly search.</p>
+ <div class="ag" id="aggrid"></div>
+ <p class="note">Contact details are taken from each agency's own website. Phone numbers and inboxes are office lines; ask to be put through to the tech/digital recruiter.</p>
+</div></section>
+
+<section class="band alt" id="messages"><div class="wrap">
+ <h2 class="h2">Messages that get replies</h2>
+ <p class="sub">Send the hiring-manager note on LinkedIn right after you apply. Replace the words in [brackets] first.</p>
+ <div class="msgs" id="msggrid"></div>
+</div></section>
+
+<style>
+.form{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:12px;margin:18px 0}
+.form label{font-size:14px;font-weight:600;display:grid;gap:6px}
+.form input,.form select{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px}
+.bd{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-decoration:none;transition:transform .15s,border-color .2s}
+.bd:hover{transform:translateY(-2px);border-color:var(--or)}
+.bd b{font-family:Outfit,sans-serif;font-size:17px}.bd span{font-size:13px;color:var(--mut)}
+@media(max-width:700px){.form{grid-template-columns:1fr 1fr}.form label:first-child{grid-column:1/-1}}
+</style>
+<section class="band"><div class="wrap">
+ <h2 class="h2">Search every board yourself</h2>
+ <p class="sub">Each link opens that site's results already filtered to your role, region and how recently the job was posted, newest first.</p>
+ <form class="form" id="bf">
+  <label>Role<input id="role" value="Senior Product Designer"></label>
+  <label>Years of experience<input id="yrs" type="number" min="0" max="30" value="10"></label>
+  <label>Region<select id="breg"><option value="sa">Saudi Arabia</option><option value="ae">UAE</option><option value="rm">Remote / worldwide</option><option value="in">India</option></select></label>
+  <label>Posted within<select id="days"><option value="1">24 hours</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label>
+ </form>
+ <div class="grid" id="bgrid"></div>
+</div></section>
+
+<style>
+.fit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:18px}
+.fit textarea{width:100%;min-height:240px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:14px;font-size:16px;resize:vertical}
+.out{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px;min-height:240px}
+.out h3{font-size:20px;margin-bottom:6px}.out ul{margin:6px 0 12px;padding-left:20px}
+.out pre{white-space:pre-wrap;font:15px/1.55 Inter,sans-serif;background:var(--card);border-radius:10px;padding:12px;margin:8px 0}
+.big{font:800 46px/1 Outfit,sans-serif;color:var(--or)}
+@media(max-width:760px){.fit{grid-template-columns:1fr}}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,160%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;transition:transform .35s cubic-bezier(.2,.9,.3,1.3);z-index:9;max-width:90vw}
+.toast.on{transform:translate(-50%,0)}
+</style>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https:\/\//.test(String(u||''))?String(u):'#';
+const REG=[['all','All regions','#9aa0ad'],['sa','Saudi Arabia','#119a6c'],['ae','UAE','#ff6a1a'],['rm','Remote','#7c5cd6'],['in','India','#e0457b'],['gl','Other countries','#2b7bd6']];
+const STAT=['','Saved','Applied','Interview','Offer','Not a fit','Closed / not found'];
+const SRC=['All sites','LinkedIn','Indeed','Bayt','Naukri','Naukrigulf','GulfTalent','Glassdoor','Agencies','Company sites','Other boards'];
+function srcGroup(j){const s=String(j.source||'').toLowerCase();
+ if(/michael page|robert walters|hays|cooper fitch|huxley|la fosse|agency/.test(s))return 'Agencies';
+ for(const [k,n] of [['linkedin','LinkedIn'],['indeed','Indeed'],['bayt','Bayt'],['naukrigulf','Naukrigulf'],['naukri','Naukri'],['gulftalent','GulfTalent'],['glassdoor','Glassdoor']])if(s.includes(k))return n;
+ return /workable|lever|greenhouse|ashby|career/.test(s)?'Company sites':'Other boards'}
+let source='All sites',region='all',jobs=[],status={},db=null,uid=null,trackRef=null,lastSeen=0;
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+lastSeen=+store.get('jr-lastSeen')||0;
+try{status=JSON.parse(store.get('jr-status')||'{}')}catch(e){status={}}
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2600)}
+const open=j=>status[j.id]!=='Closed / not found'&&status[j.id]!=='Not a fit';
+
+function regionTiles(){const c={};jobs.filter(open).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1;if(isNew(j))c['n_'+j.region]=(c['n_'+j.region]||0)+1});
+ $('#regions').innerHTML=REG.filter(r=>r[0]!=='all').map(([k,n,col])=>`<button class="rg" data-r="${k}" aria-pressed="${region===k}"><i style="background:${col};box-shadow:0 0 12px ${col}"></i><b>${c[k]||0}</b><span>${n} jobs</span><small>${c['n_'+k]?c['n_'+k]+' new':''}</small></button>`).join('')}
+$('#regions').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;region=region===b.dataset.r?'all':b.dataset.r;render();document.querySelector('main').scrollIntoView({behavior:'smooth'})});
+function regChips(){const c={};jobs.filter(open).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1});
+ $('#regchips').innerHTML=REG.map(([k,n,col])=>`<button class="chip" data-rc="${k}" aria-pressed="${region===k}">${k==='all'?'':`<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:6px"></i>`}${n}<small>${c[k]||0}</small></button>`).join('')}
+$('#regchips').addEventListener('click',e=>{const b=e.target.closest('[data-rc]');if(!b)return;region=b.dataset.rc;render()});
+const MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+function postedT(j){const p=String(j.posted||''),now=new Date();let m=p.match(/^([A-Z][a-z]{2})\s+(\d{1,2})\b/);
+ if(m&&MON[m[1]]!=null){let d=new Date(now.getFullYear(),MON[m[1]],+m[2]);if(d-now>864e5)d.setFullYear(d.getFullYear()-1);return d.getTime()}
+ m=p.match(/^([A-Z][a-z]{2})\s+(\d{4})/);if(m&&MON[m[1]]!=null)return new Date(+m[2],MON[m[1]],1).getTime();
+ m=p.match(/(\d+)\s*(hour|day|week)/i);if(m)return Date.now()-(+m[1])*({hour:36e5,day:864e5,week:6048e5}[m[2].toLowerCase()]);
+ return 0}
+function ageDays(j){const t=postedT(j);return t?Math.max(0,Math.floor((Date.now()-t)/864e5)):99}
+function ageLabel(j){const d=ageDays(j);return d>=99?(j.posted||''):d===0?'Posted today':d===1?'Posted yesterday':`Posted ${d} days ago`}
+function srcChips(){const c={};jobs.filter(open).forEach(j=>{const g=srcGroup(j);c[g]=(c[g]||0)+1});
+ $('#sources').innerHTML=SRC.map(n=>`<button class="chip" data-s="${n}" aria-pressed="${n===source}">${n}${n==='All sites'?'':`<small>${c[n]||0}</small>`}</button>`).join('')}
+$('#sources').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;source=b.dataset.s;render()});
+['#q','#sort','#stf'].forEach(s=>$(s).addEventListener('input',render));
+
+function foundT(j){const t=Date.parse(j.found||'');return isNaN(t)?0:t}
+function isNew(j){return foundT(j)>lastSeen}
+function hue(s){let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))%360;return h}
+function initials(s){return String(s||'?').replace(/\(.*?\)/g,'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()}
+function ring(m){const r=23,c=2*Math.PI*r,v=Math.max(0,Math.min(100,+m||0)),col=v>=88?'#ff6a1a':v>=80?'#119a6c':'#a3a7b0';return `<svg class="ring" viewBox="0 0 54 54" aria-label="Match ${v} out of 100"><circle class="tr" cx="27" cy="27" r="${r}"/><circle class="fg" cx="27" cy="27" r="${r}" stroke="${col}" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-off="${c*(1-v/100)}" transform="rotate(-90 27 27)"/><text x="27" y="32" text-anchor="middle">${v}</text></svg>`}
+function vdate(j){const t=Date.parse(j.verified||'');if(isNaN(t))return '';const d=new Date(t),now=new Date();return d.toDateString()===now.toDateString()?'today':d.toLocaleDateString([], {day:'numeric',month:'short'})}
+const ARROW='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 11 11 5M6 5h5v5"/></svg>';
+function card(j,i){const h=hue(j.company);return `<article class="job${isNew(j)?' isnew':''}" style="animation-delay:${Math.min(i,12)*40}ms">
+  <div class="top"><div class="logo" style="background:linear-gradient(135deg,hsl(${h} 70% 55%),hsl(${(h+40)%360} 70% 42%))">${esc(initials(j.company))}</div>
+  <div class="ttl"><h3>${esc(j.title)}</h3><div class="co">${esc(j.company)} · ${esc(j.loc)}</div></div>${ring(j.match)}</div>
+  <div class="tags">${isNew(j)?'<span class="tag new">New</span>':''}${j.verified?`<span class="tag ok">✓ Verified ${esc(vdate(j))}</span>`:''}${j.posted?`<span class="tag${ageDays(j)<=3?' new':''}">${esc(ageLabel(j))}</span>`:''}<span class="tag">${esc(j.mode||'')}</span>${j.type&&j.type!=='Full-time'?`<span class="tag">${esc(j.type)}</span>`:''}${j.exp?`<span class="tag">${esc(j.exp)}</span>`:''}</div>
+  <p class="why">${esc(j.why)}</p>
+  <div class="foot"><select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STAT.map(s=>`<option value="${s}" ${((status[j.id]||'')===s)?'selected':''}>${s||'Not applied'}</option>`).join('')}</select>
+  <a class="btn pri go" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener" data-apply="${esc(j.id)}">Apply on ${esc(srcGroup(j)==='Company sites'||srcGroup(j)==='Other boards'?j.source||'site':srcGroup(j))} ${ARROW}</a></div></article>`}
+
+function render(){
+ regionTiles();regChips();srcChips();
+ const q=$('#q').value.trim().toLowerCase(),sf=$('#stf').value;
+ let v=jobs.filter(j=>(region==='all'||j.region===region)&&(source==='All sites'||srcGroup(j)===source)&&(!q||[j.title,j.company,j.loc,j.why,(j.tags||[]).join(' ')].join(' ').toLowerCase().includes(q)));
+ if(!sf)v=v.filter(open);else if(sf==='todo')v=v.filter(j=>open(j)&&(!status[j.id]||status[j.id]==='Saved'));else v=v.filter(j=>status[j.id]===sf);
+ v.sort($('#sort').value==='new'?(a,b)=>ageDays(a)-ageDays(b)||b.match-a.match:(a,b)=>b.match-a.match);
+ const rn=REG.find(r=>r[0]===region)[1];
+ $('#listTitle').textContent=region==='all'?'All openings':`${rn} openings`;
+ $('#count').textContent=`${v.length} shown`;
+ const pool=jobs.filter(j=>open(j)&&!['Applied','Interview','Offer'].includes(status[j.id])&&j.match>=78);
+ const pick=(list,n)=>{for(const days of [3,7,14]){const f=list.filter(j=>ageDays(j)<=days).sort((a,b)=>b.match-a.match||ageDays(a)-ageDays(b));if(f.length>=n||days===14)return f.slice(0,n)}};
+ let feat;
+ if(region==='all'){feat=['sa','ae','rm'].map(r=>(pick(pool.filter(j=>j.region===r),1)||[])[0]).filter(Boolean);
+  if(feat.length<3)feat=feat.concat(pick(pool.filter(j=>!feat.includes(j)),3-feat.length)||[])}
+ else feat=pick(pool.filter(j=>j.region===region),3)||[];
+ $('#feathint').textContent=region==='all'?'Best fresh match for Saudi Arabia, UAE and Remote — posted in the last 3 days where possible':'Top 3 fresh matches in '+REG.find(r=>r[0]===region)[1];
+ $('#feat').innerHTML=feat.map(card).join('')||'<div class="empty">No strong, fresh match here yet — the hourly search will add one.</div>';
+ $('#list').innerHTML=v.length?v.map(card).join(''):`<div class="empty">${jobs.length?'No openings match these filters.':'No openings yet. The next search run will fill this list.'}</div>`;
+ requestAnimationFrame(()=>document.querySelectorAll('.ring .fg').forEach(c=>c.style.strokeDashoffset=c.dataset.off));
+ $('#sTotal').textContent=jobs.filter(open).length;$('#sNew').textContent=jobs.filter(j=>open(j)&&isNew(j)).length;
+ $('#sApplied').textContent=Object.values(status).filter(s=>['Applied','Interview','Offer'].includes(s)).length;
+ drawRadar();
+}
+document.addEventListener('change',async e=>{const s=e.target.closest('select[data-id]');if(!s)return;status[s.dataset.id]=s.value;if(!s.value)delete status[s.dataset.id];await saveStatus();render();toast(s.value?`Marked “${s.value}”`:'Status cleared')});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-apply]');if(!a)return;const id=a.dataset.apply;if(!status[id]){status[id]='Saved';saveStatus();setTimeout(render,400);toast('Opened — set it to “Applied” once you send it')}});
+let saving=Promise.resolve();
+function saveStatus(){store.set('jr-status',JSON.stringify(status));if(trackRef){const body={s:{...status},at:Date.now()};saving=saving.then(()=>trackRef.set(body)).catch(()=>{})}return saving}
+
+const SECT={sa:[-2.5,'#119a6c','Saudi'],ae:[-1.2,'#ff6a1a','UAE'],rm:[0.35,'#7c5cd6','Remote'],in:[1.9,'#e0457b','India'],gl:[2.75,'#2b7bd6','World']};
+function drawRadar(){
+ const s=$('#radar'),C=200,R=176;
+ let g=`<defs><radialGradient id="rg"><stop offset="0" stop-color="#ff6a1a" stop-opacity=".10"/><stop offset="1" stop-color="#ffffff" stop-opacity=".6"/></radialGradient><linearGradient id="sw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff6a1a" stop-opacity="0"/><stop offset="1" stop-color="#ff6a1a" stop-opacity=".35"/></linearGradient></defs>
+ <circle cx="${C}" cy="${C}" r="${R}" fill="url(#rg)" stroke="currentColor" stroke-opacity=".35"/>`;
+ [.33,.66].forEach(f=>g+=`<circle cx="${C}" cy="${C}" r="${R*f}" fill="none" stroke="currentColor" stroke-opacity=".2"/>`);
+ for(let a=0;a<6.28;a+=1.047)g+=`<line x1="${C}" y1="${C}" x2="${(C+Math.cos(a)*R).toFixed(0)}" y2="${(C+Math.sin(a)*R).toFixed(0)}" stroke="currentColor" stroke-opacity=".1"/>`;
+ g+=`<g class="sweep"><path d="M${C} ${C} L${C+R} ${C} A${R} ${R} 0 0 0 ${(C+R*Math.cos(-.75)).toFixed(1)} ${(C+R*Math.sin(-.75)).toFixed(1)} Z" fill="url(#sw)"/></g>`;
+ jobs.filter(open).forEach((j,i)=>{const p=SECT[j.region]||SECT.gl;const a=p[0]+((i*37)%50-25)/80,d=R*(1-(+j.match||50)/112)+((i*13)%22);const x=C+Math.cos(a)*d,y=C+Math.sin(a)*d;const n=isNew(j);
+  g+=`<circle class="blip${n?' new':''}" style="animation-delay:${i*40}ms" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${n?6.5:5}" fill="${p[1]}"/>`});
+ Object.values(SECT).forEach(([a,c,t])=>g+=`<text x="${(C+Math.cos(a)*(R+18)).toFixed(0)}" y="${(C+Math.sin(a)*(R+18)+5).toFixed(0)}" text-anchor="middle" font-size="14" font-weight="600" font-family="Inter" fill="${c}">${t}</text>`);
+ g+=`<circle cx="${C}" cy="${C}" r="4" fill="#16181d"/>`;
+ s.innerHTML=g;
+}
+
+let rawJobs=[];
+function useJobs(){jobs=rawJobs.filter(j=>j&&j.title&&j.url).map(j=>({...j,match:+j.match||0}));render();}
+(async()=>{
+ try{const r=await fetch('jobs.json',{cache:'no-store'});const d=await r.json();rawJobs=d.jobs||[];useJobs();
+  const t=new Date(d.updated);$('#updated').textContent=`Snapshot of checked jobs · updated ${isNaN(t)?d.updated:t.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}`;
+ }catch(e){$('#updated').textContent='Couldn’t load the job list — refresh the page.';render()}
+})();
+addEventListener('pagehide',()=>store.set('jr-lastSeen',String(Date.now())));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)store.set('jr-lastSeen',String(Date.now()))});
+
+const KIT=[['Full name','Navin Sharma'],['Email','navinrock2011@gmail.com'],['Phone','+966 570345744'],['Location','Saudi Arabia (open to relocation and remote)'],['Portfolio','https://navinsharma.online'],['LinkedIn','https://www.linkedin.com/in/navin-sharma-uiuxdesigner'],['Behance','https://www.behance.net/navinsharma1'],['Dribbble','https://dribbble.com/navin123456789'],['Current title','UX Specialist (contract), Saudi Aramco — ended Nov 2026'],['Total experience','10 years'],['Notice period','Available immediately — no notice period'],['Education','B.Tech, Vinoba Bhave University, India (2012–2016)'],['Languages','English, Hindi (professional working proficiency)'],
+ ['Headline','Senior UI/UX & SaaS Product Designer — 10 years in enterprise, SaaS, web and mobile; design systems, research and AI-assisted design.',1],
+ ['Short summary','Senior UI/UX and SaaS Product Designer with 10 years across enterprise, SaaS, web and mobile products. Most recently a UX Specialist at Saudi Aramco, designing dashboards, workflows and tools for 5 enterprise applications, building dark themes and reusable components for 3 web apps, and maintaining the design system. Before that I led and mentored 7 designers across 10+ products at Redoq. Strong in user research, interaction design, design systems, WCAG AA accessibility, bilingual/RTL interfaces and AI-assisted design. Available immediately; open to relocation and remote.',1],
+ ['Why should we hire you?','I bring 10 years of shipping enterprise and SaaS products end to end — research, flows, high-fidelity UI and design systems — plus team leadership: I led 7 designers across 10+ products. I work fast with AI-assisted tools (Figma AI, Claude, ChatGPT) without cutting corners on research or accessibility, and I can start immediately. My case studies are at navinsharma.online.',1]];
+$('#kitgrid').innerHTML=KIT.map(([k,v,w],i)=>`<div class="kv${w?' wide':''}"><div><small>${esc(k)}</small><span>${esc(v)}</span></div><button data-k="${i}" aria-label="Copy ${esc(k)}">Copy</button></div>`).join('');
+$('#kitgrid').addEventListener('click',async e=>{const b=e.target.closest('[data-k]');if(!b)return;try{await navigator.clipboard.writeText(KIT[b.dataset.k][1]);b.textContent='Copied';b.classList.add('done');setTimeout(()=>{b.textContent='Copy';b.classList.remove('done')},1400)}catch(err){toast('Select the text and copy it manually')}});
+
+const AG=[
+ {n:'Michael Page',fx:'Largest Gulf recruiter; Technology & Digital teams in Riyadh and Dubai',o:[['Riyadh','7351 Prince Turki Ibn Abdulaziz Al Awwal Rd, An Nakheel, Riyadh 12385','',''],['Dubai','Office 202, Al Fattan Currency House Tower 1, DIFC','+971 4 709 0300','clientmiddleeast@michaelpage.ae']],l:[['Design & tech jobs','https://www.michaelpage.ae/jobs/technology'],['Riyadh office','https://www.michaelpage.ae/contact-us/saudi-arabia-office'],['Dubai office','https://www.michaelpage.ae/contact-us/dubai-office']]},
+ {n:'Robert Walters',fx:'Tech & Digital team that recruits Product UX/UI roles across the Middle East',o:[['Dubai','Unit C 1008, Level 10, Burj Daman, DIFC','+971 4 8180 100','dubai@robertwalters.com'],['Saudi Arabia','Covered from Dubai','','saudi@robertwalters.com']],l:[['Tech & digital jobs','https://www.robertwalters.ae/expertise/technology.html'],['Saudi page','https://www.robertwalters.ae/kingdom-of-saudi-arabia.html'],['Contact','https://www.robertwalters.ae/contact-us.html']]},
+ {n:'Hays',fx:'Permanent and contract tech roles in Riyadh, Dubai and Abu Dhabi',o:[['Saudi Arabia','Dedicated Saudi recruitment team','',''],['UAE','Dubai and Abu Dhabi','','']],l:[['Technology','https://www.hays.ae/recruitment/technology'],['Saudi Arabia','https://www.hays.ae/saudi-arabia']]},
+ {n:'Huxley (SThree)',fx:'Tech, banking and finance recruiter in DIFC — currently hiring a Product Designer UI in Riyadh',o:[['Dubai','DIFC, Dubai — covers UAE and KSA','','']],l:[['Their Riyadh UI role','https://www.linkedin.com/jobs/view/4495287552/'],['Website','https://www.huxley.com']]},
+ {n:'Cooper Fitch',fx:'Dubai-based headhunter covering UAE, KSA and the GCC, with a Technology & Digital practice',o:[['Dubai','P.O. Box 118468, Dubai — also recruits for KSA','','']],l:[['Website','https://www.cooperfitch.ae']]},
+ {n:'La Fosse',fx:'UK tech recruiter based in Dubai, hiring across UAE, Saudi Arabia and the Gulf',o:[['Dubai','Covers UAE, KSA, Qatar, Oman, Bahrain, Kuwait','','']],l:[['Middle East','https://www.lafosse.com/recruitment/recruitment-middle-east/']]}
+];
+$('#aggrid').innerHTML=AG.map(a=>`<div class="agc"><div><h3>${esc(a.n)}</h3><div class="fx">${esc(a.fx)}</div></div>${a.o.map(([c,ad,ph,em])=>`<div class="ofc"><b>${esc(c)}</b><span>${esc(ad)}</span>${ph?`<span>Phone: <a href="tel:${esc(ph.replace(/\s/g,''))}">${esc(ph)}</a></span>`:''}${em?`<span>Email: <a href="mailto:${esc(em)}">${esc(em)}</a> <button class="cpy" data-c="${esc(em)}" style="border:0;background:none;color:var(--or);cursor:pointer;font-weight:600;padding:0 4px">Copy</button></span>`:''}</div>`).join('')}<div class="agl">${a.l.map(([t,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)} ↗</a>`).join('')}</div></div>`).join('');
+const MSG=[
+ ['LinkedIn note to the hiring manager','Under 300 characters, fits a connection request',`Hi [Name], I've just applied for the [Role] role at [Company]. I'm a Senior UI/UX Designer with 10 years in enterprise and SaaS, most recently at Saudi Aramco, with design systems as my strength. Portfolio: navinsharma.online. Happy to share more.`],
+ ['Follow-up message (after they connect)','Send 1–2 days after applying',`Thanks for connecting, [Name]. I applied for [Role] on [date]. Quick context: I led 7 designers across 10+ products at Redoq and, at Saudi Aramco, designed dashboards and tools for 5 enterprise apps and built dark themes and a component library for 3 of them. My case studies, including two AI dashboards, are at navinsharma.online. I'm based in Saudi Arabia and can start immediately. Would a short call this week work?`],
+ ['Email to a recruitment agency','Attach your resume PDF',`Subject: Senior UI/UX / Product Designer — available immediately (KSA & UAE)\n\nHi [Name / Technology & Digital team],\n\nI'm a Senior UI/UX and SaaS Product Designer with 10 years across enterprise, SaaS, web and mobile. I recently completed a UX Specialist contract at Saudi Aramco and previously led a team of 7 designers at Redoq.\n\nI'm based in Saudi Arabia, available immediately with no notice period, and open to roles in Saudi Arabia, the UAE or remote. Target roles: Senior UI/UX Designer, Senior/Lead Product Designer, Design Systems.\n\nResume attached. Portfolio: https://navinsharma.online\nLinkedIn: https://www.linkedin.com/in/navin-sharma-uiuxdesigner\nPhone: +966 570345744\n\nI'd welcome a quick call about any current openings.\n\nBest regards,\nNavin Sharma`]
+];
+$('#msggrid').innerHTML=MSG.map(([t,s,b],i)=>`<div class="msg"><h3 style="font-size:18px">${esc(t)}</h3><small>${esc(s)}</small><pre>${esc(b)}</pre><button class="btn pri" data-m="${i}">Copy message</button></div>`).join('');
+document.addEventListener('click',async e=>{const m=e.target.closest('[data-m]'),c=e.target.closest('.cpy');if(!m&&!c)return;const txt=m?MSG[m.dataset.m][2]:c.dataset.c;try{await navigator.clipboard.writeText(txt);toast('Copied')}catch(err){toast('Select the text and copy it manually')}});
+const LOC={sa:'Saudi Arabia',ae:'United Arab Emirates',in:'India',rm:'Worldwide'};
+function boards(){
+ const role=$('#role').value.trim()||'Product Designer',yrs=Math.max(0,+$('#yrs').value||0),r=$('#breg').value,d=+$('#days').value;
+ const q=encodeURIComponent(role),slug=role.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),L=encodeURIComponent(LOC[r]);
+ const lvl=yrs>=12?'4%2C5':yrs>=5?'4':yrs>=2?'3':'2';
+ const ind={sa:'sa.indeed.com',ae:'ae.indeed.com',in:'in.indeed.com',rm:'www.indeed.com'}[r];
+ const gcc={sa:'saudi-arabia',ae:'uae'}[r];
+ const xray=encodeURIComponent(`(site:jobs.lever.co OR site:job-boards.greenhouse.io OR site:apply.workable.com OR site:jobs.ashbyhq.com) "${role}" ${r==='rm'?'remote':LOC[r]}`);
+ const list=[
+  ['LinkedIn',`Newest first · ${yrs>=5?'mid-senior+':'entry-mid'}`,`https://www.linkedin.com/jobs/search/?keywords=${q}&location=${L}&f_TPR=r${d*86400}&f_E=${lvl}${r==='rm'?'&f_WT=2':''}&sortBy=DD`],
+  ['Indeed',`Last ${d} day${d>1?'s':''}`,`https://${ind}/jobs?q=${q}${r==='rm'?'&l=Remote':''}&fromage=${d}&sort=date`],
+  ...(gcc?[['Bayt','Gulf’s largest board',`https://www.bayt.com/en/${gcc}/jobs/${slug}-jobs/`],['GulfTalent','Gulf professionals',`https://www.gulftalent.com/${gcc}/jobs/title/${slug}`],['Naukrigulf','Gulf roles',`https://www.naukrigulf.com/${slug}-jobs-in-${gcc}`]]:[]),
+  ...(r==='in'?[['Naukri',`${yrs}+ years`,`https://www.naukri.com/${slug}-jobs?experience=${yrs}`]]:[]),
+  ['Glassdoor','With salary data',`https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${q}`],
+  ['Company career pages','Lever · Greenhouse · Workable · Ashby',`https://www.google.com/search?q=${xray}&tbs=qdr:${d<=1?'d':d<=7?'w':'m'}`],
+  ...(r==='rm'?[['We Work Remotely','Remote only',`https://weworkremotely.com/remote-jobs/search?term=${q}`],['Wellfound','Startups',`https://wellfound.com/role/r/${slug}`]]:[]),
+  ['Dribbble Jobs','Design-only board',`https://dribbble.com/jobs?keyword=${q}`]
+ ];
+ $('#bgrid').innerHTML=list.map(([n,s,u])=>`<a class="bd" href="${esc(u)}" target="_blank" rel="noopener"><b>${esc(n)} ↗</b><span>${esc(s)}</span></a>`).join('');
+}
+$('#bf').addEventListener('input',boards);$('#bf').addEventListener('submit',e=>e.preventDefault());boards();
+
+render();
+}
+</script>
+</body>
+</html>
