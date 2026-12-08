@@ -86,7 +86,7 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
   <div class="chips" id="sources" role="group" aria-label="Job site"></div>
   <input id="q" type="search" placeholder="Search title, company, city, skill…" aria-label="Search jobs">
   <select id="sort" aria-label="Sort"><option value="match">Best match</option><option value="new">Newest posted</option></select>
-  <select id="stf" aria-label="Status"><option value="">Open jobs</option><option value="todo">Not applied yet</option><option value="Saved">Saved</option><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Offer">Offer</option><option value="Not a fit">Not a fit</option><option value="Closed / not found">Closed / not found</option></select>
+  <select id="stf" aria-label="Status"><option value="">Not applied yet</option><option value="todo">Saved / not applied</option><option value="Saved">Saved</option><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Offer">Offer</option><option value="Not a fit">Not a fit</option><option value="Closed / not found">Closed / not found</option></select>
  </div>
 </nav>
 
@@ -114,6 +114,10 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
 .go svg{transition:transform .2s}.go:hover svg{transform:translate(2px,-2px)}
 .feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin:18px 0 30px}
 .feat .job{background:linear-gradient(160deg,color-mix(in srgb,var(--or) 10%,var(--card)),var(--card));border-color:color-mix(in srgb,var(--or) 40%,var(--line))}
+.done{margin-top:28px;border:1px solid var(--line);border-radius:18px;background:var(--card2);padding:4px 16px}
+.done summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:14px 0;font:600 18px Outfit,sans-serif}
+.done summary::-webkit-details-marker{display:none}.done summary b{color:var(--mint)}.done summary small{font:400 13.5px Inter,sans-serif;color:var(--mut);flex-basis:100%}
+.done .list{padding-bottom:16px}.job.applied{opacity:.72}.job.applied:hover{opacity:1}
 .empty{padding:40px 20px;text-align:center;color:var(--mut);border:2px dashed var(--line);border-radius:18px}
 .sk{height:230px;border-radius:20px;background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite}
 @keyframes sh{to{background-position:-200% 0}}
@@ -125,6 +129,7 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
  <div class="feat" id="feat"></div>
  <div class="hd" style="margin-bottom:16px"><h2 class="h2" id="listTitle">All openings</h2><span class="note" id="count" style="margin:0"></span></div>
  <div class="list" id="list"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+ <details class="done" id="doneBox"><summary><span>✓ Already applied</span> <b id="doneN">0</b><small>Jobs you marked as applied on this device — tap to see</small></summary><div class="list" id="doneList"></div></details>
  <p class="note"><b>Match score (the number in the ring, 0–100):</b> how closely the role fits you — seniority and years asked, SaaS/enterprise and design-system work, AI, and whether the location works for you. 90+ apply first · 80s strong · 70s worth a try.</p>
  <p class="note"><b>Verified</b> means the job page was opened and the role was still open on that date. Jobs fill fast: if one has closed, set it to "Closed / not found" and it drops off.</p>
 </div></main>
@@ -206,9 +211,13 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
 @media(max-width:760px){.fit{grid-template-columns:1fr}}
 .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,160%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;transition:transform .35s cubic-bezier(.2,.9,.3,1.3);z-index:9;max-width:90vw}
 .toast.on{transform:translate(-50%,0)}
+.ask{position:fixed;left:50%;bottom:20px;transform:translate(-50%,180%);width:min(560px,calc(100vw - 24px));background:var(--card);border:1px solid var(--or);box-shadow:var(--glow);border-radius:16px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;z-index:10;transition:transform .35s cubic-bezier(.2,.9,.3,1.3);font-weight:600}
+.ask.on{transform:translate(-50%,0)}.ask div{display:flex;gap:8px}
+.mk{flex:0 0 auto;padding:0 12px;color:var(--mint);border-color:color-mix(in srgb,var(--mint) 45%,transparent)}
 </style>
 
 <div class="toast" id="toast" role="status"></div>
+<div class="ask" id="ask" role="dialog" aria-live="polite"><span id="askT"></span><div><button class="btn pri" id="askY" data-v="yes">Yes, I applied</button><button class="btn" id="askN" data-v="no">Not yet</button></div></div>
 
 <script>
 {
@@ -228,11 +237,12 @@ lastSeen=+store.get('jr-lastSeen')||0;
 try{status=JSON.parse(store.get('jr-status')||'{}')}catch(e){status={}}
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2600)}
 const open=j=>status[j.id]!=='Closed / not found'&&status[j.id]!=='Not a fit';
+const APPL=['Applied','Interview','Offer'];const isApplied=j=>APPL.includes(status[j.id]);const toApply=j=>open(j)&&!isApplied(j);
 
-function regionTiles(){const c={};jobs.filter(open).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1;if(isNew(j))c['n_'+j.region]=(c['n_'+j.region]||0)+1});
+function regionTiles(){const c={};jobs.filter(toApply).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1;if(isNew(j))c['n_'+j.region]=(c['n_'+j.region]||0)+1});
  $('#regions').innerHTML=REG.filter(r=>r[0]!=='all').map(([k,n,col])=>`<button class="rg" data-r="${k}" aria-pressed="${region===k}"><i style="background:${col};box-shadow:0 0 12px ${col}"></i><b>${c[k]||0}</b><span>${n} jobs</span><small>${c['n_'+k]?c['n_'+k]+' new':''}</small></button>`).join('')}
 $('#regions').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;region=region===b.dataset.r?'all':b.dataset.r;render();document.querySelector('main').scrollIntoView({behavior:'smooth'})});
-function regChips(){const c={};jobs.filter(open).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1});
+function regChips(){const c={};jobs.filter(toApply).forEach(j=>{c[j.region]=(c[j.region]||0)+1;c.all=(c.all||0)+1});
  $('#regchips').innerHTML=REG.map(([k,n,col])=>`<button class="chip" data-rc="${k}" aria-pressed="${region===k}">${k==='all'?'':`<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:6px"></i>`}${n}<small>${c[k]||0}</small></button>`).join('')}
 $('#regchips').addEventListener('click',e=>{const b=e.target.closest('[data-rc]');if(!b)return;region=b.dataset.rc;render()});
 const MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
@@ -255,19 +265,19 @@ function initials(s){return String(s||'?').replace(/\(.*?\)/g,'').split(/\s+/).f
 function ring(m){const r=23,c=2*Math.PI*r,v=Math.max(0,Math.min(100,+m||0)),col=v>=88?'#ff6a1a':v>=80?'#119a6c':'#a3a7b0';return `<svg class="ring" viewBox="0 0 54 54" aria-label="Match ${v} out of 100"><circle class="tr" cx="27" cy="27" r="${r}"/><circle class="fg" cx="27" cy="27" r="${r}" stroke="${col}" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-off="${c*(1-v/100)}" transform="rotate(-90 27 27)"/><text x="27" y="32" text-anchor="middle">${v}</text></svg>`}
 function vdate(j){const t=Date.parse(j.verified||'');if(isNaN(t))return '';const d=new Date(t),now=new Date();return d.toDateString()===now.toDateString()?'today':d.toLocaleDateString([], {day:'numeric',month:'short'})}
 const ARROW='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 11 11 5M6 5h5v5"/></svg>';
-function card(j,i){const h=hue(j.company);return `<article class="job${isNew(j)?' isnew':''}" style="animation-delay:${Math.min(i,12)*40}ms">
+function card(j,i){const h=hue(j.company),ap=isApplied(j);return `<article class="job${isNew(j)&&!ap?' isnew':''}${ap?' applied':''}" style="animation-delay:${Math.min(i,12)*40}ms">
   <div class="top"><div class="logo" style="background:linear-gradient(135deg,hsl(${h} 70% 55%),hsl(${(h+40)%360} 70% 42%))">${esc(initials(j.company))}</div>
   <div class="ttl"><h3>${esc(j.title)}</h3><div class="co">${esc(j.company)} · ${esc(j.loc)}</div></div>${ring(j.match)}</div>
-  <div class="tags">${isNew(j)?'<span class="tag new">New</span>':''}${j.verified?`<span class="tag ok">✓ Verified ${esc(vdate(j))}</span>`:''}${j.posted?`<span class="tag${ageDays(j)<=3?' new':''}">${esc(ageLabel(j))}</span>`:''}<span class="tag">${esc(j.mode||'')}</span>${j.type&&j.type!=='Full-time'?`<span class="tag">${esc(j.type)}</span>`:''}${j.exp?`<span class="tag">${esc(j.exp)}</span>`:''}</div>
+  <div class="tags">${ap?`<span class="tag ok">✓ ${esc(status[j.id])}</span>`:''}${isNew(j)&&!ap?'<span class="tag new">New</span>':''}${j.verified?`<span class="tag ok">✓ Verified ${esc(vdate(j))}</span>`:''}${j.posted?`<span class="tag${ageDays(j)<=3?' new':''}">${esc(ageLabel(j))}</span>`:''}<span class="tag">${esc(j.mode||'')}</span>${j.type&&j.type!=='Full-time'?`<span class="tag">${esc(j.type)}</span>`:''}${j.exp?`<span class="tag">${esc(j.exp)}</span>`:''}</div>
   <p class="why">${esc(j.why)}</p>
-  <div class="foot"><select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STAT.map(s=>`<option value="${s}" ${((status[j.id]||'')===s)?'selected':''}>${s||'Not applied'}</option>`).join('')}</select>
-  <a class="btn pri go" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener" data-apply="${esc(j.id)}">Apply on ${esc(srcGroup(j)==='Company sites'||srcGroup(j)==='Other boards'?j.source||'site':srcGroup(j))} ${ARROW}</a></div></article>`}
+  <div class="foot">${ap?'':`<button class="btn mk" data-mark="${esc(j.id)}" title="Mark as applied">✓ Applied</button>`}<select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STAT.map(s=>`<option value="${s}" ${((status[j.id]||'')===s)?'selected':''}>${s||'Not applied'}</option>`).join('')}</select>
+  <a class="btn pri go" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener" data-apply="${esc(j.id)}">${ap?'View job':'Apply on '+esc(srcGroup(j)==='Company sites'||srcGroup(j)==='Other boards'?j.source||'site':srcGroup(j))} ${ARROW}</a></div></article>`}
 
 function render(){
  regionTiles();regChips();srcChips();
  const q=$('#q').value.trim().toLowerCase(),sf=$('#stf').value;
  let v=jobs.filter(j=>(region==='all'||j.region===region)&&(source==='All sites'||srcGroup(j)===source)&&(!q||[j.title,j.company,j.loc,j.why,(j.tags||[]).join(' ')].join(' ').toLowerCase().includes(q)));
- if(!sf)v=v.filter(open);else if(sf==='todo')v=v.filter(j=>open(j)&&(!status[j.id]||status[j.id]==='Saved'));else v=v.filter(j=>status[j.id]===sf);
+ if(!sf)v=v.filter(toApply);else if(sf==='todo')v=v.filter(j=>open(j)&&(!status[j.id]||status[j.id]==='Saved'));else v=v.filter(j=>status[j.id]===sf);
  v.sort($('#sort').value==='new'?(a,b)=>ageDays(a)-ageDays(b)||b.match-a.match:(a,b)=>b.match-a.match);
  const rn=REG.find(r=>r[0]===region)[1];
  $('#listTitle').textContent=region==='all'?'All openings':`${rn} openings`;
@@ -281,13 +291,23 @@ function render(){
  $('#feathint').textContent=region==='all'?'Best fresh match for Saudi Arabia, UAE and Remote — posted in the last 3 days where possible':'Top 3 fresh matches in '+REG.find(r=>r[0]===region)[1];
  $('#feat').innerHTML=feat.map(card).join('')||'<div class="empty">No strong, fresh match here yet — the hourly search will add one.</div>';
  $('#list').innerHTML=v.length?v.map(card).join(''):`<div class="empty">${jobs.length?'No openings match these filters.':'No openings yet. The next search run will fill this list.'}</div>`;
+ const done=jobs.filter(j=>isApplied(j)&&(region==='all'||j.region===region)).sort((a,b)=>b.match-a.match);
+ $('#doneN').textContent=done.length;$('#doneBox').style.display=done.length&&!sf?'':'none';
+ $('#doneList').innerHTML=done.map(card).join('');
  requestAnimationFrame(()=>document.querySelectorAll('.ring .fg').forEach(c=>c.style.strokeDashoffset=c.dataset.off));
  $('#sTotal').textContent=jobs.filter(open).length;$('#sNew').textContent=jobs.filter(j=>open(j)&&isNew(j)).length;
  $('#sApplied').textContent=Object.values(status).filter(s=>['Applied','Interview','Offer'].includes(s)).length;
  drawRadar();
 }
-document.addEventListener('change',async e=>{const s=e.target.closest('select[data-id]');if(!s)return;status[s.dataset.id]=s.value;if(!s.value)delete status[s.dataset.id];await saveStatus();render();toast(s.value?`Marked “${s.value}”`:'Status cleared')});
-document.addEventListener('click',e=>{const a=e.target.closest('[data-apply]');if(!a)return;const id=a.dataset.apply;if(!status[id]){status[id]='Saved';saveStatus();setTimeout(render,400);toast('Opened — set it to “Applied” once you send it')}});
+function markApplied(id,st){status[id]=st||'Applied';saveStatus();if(db){try{db.doc('jobs/'+id).update({applied:true}).catch(()=>{})}catch(e){}}const j=jobs.find(x=>x.id===id);if(j)j.applied=true;render();toast('✓ Marked as applied — it won’t show as “not applied” again')}
+document.addEventListener('change',async e=>{const s=e.target.closest('select[data-id]');if(!s)return;const id=s.dataset.id,j=jobs.find(x=>x.id===id);
+ if(APPL.includes(s.value)){markApplied(id,s.value);return}
+ if(j&&j.applied&&!['Closed / not found','Not a fit'].includes(s.value)){render();toast('Already applied — choose Interview or Offer to update it');return}
+ status[id]=s.value;if(!s.value)delete status[id];await saveStatus();render();toast(s.value?`Marked “${s.value}”`:'Status cleared')});
+document.addEventListener('click',e=>{const m=e.target.closest('[data-mark]');if(m){markApplied(m.dataset.mark);return}
+ const y=e.target.closest('[data-ask]');if(y){const id=y.dataset.ask;$('#ask').classList.remove('on');pending=null;if(y.dataset.v==='yes')markApplied(id)}});
+let pending=null;
+document.addEventListener('click',e=>{const a=e.target.closest('[data-apply]');if(!a)return;const id=a.dataset.apply;if(isApplied({id}))return;pending=id;if(!status[id]){status[id]='Saved';saveStatus();setTimeout(render,400)}});
 let saving=Promise.resolve();
 function saveStatus(){store.set('jr-status',JSON.stringify(status));if(trackRef){const body={s:{...status},at:Date.now()};saving=saving.then(()=>trackRef.set(body)).catch(()=>{})}return saving}
 
@@ -314,7 +334,8 @@ function useJobs(){jobs=rawJobs.filter(j=>j&&j.title&&j.url).map(j=>({...j,match
  }catch(e){$('#updated').textContent='Couldn’t load the job list — refresh the page.';render()}
 })();
 addEventListener('pagehide',()=>store.set('jr-lastSeen',String(Date.now())));
-document.addEventListener('visibilitychange',()=>{if(document.hidden)store.set('jr-lastSeen',String(Date.now()))});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){store.set('jr-lastSeen',String(Date.now()));return}
+ if(pending&&!isApplied({id:pending})){const j=jobs.find(x=>x.id===pending);if(!j)return;$('#askT').textContent=`Did you apply to ${j.title} at ${j.company}?`;$('#askY').dataset.ask=pending;$('#askN').dataset.ask=pending;$('#ask').classList.add('on')}});
 
 const KIT=[['Full name','Navin Sharma'],['Email','navinrock2011@gmail.com'],['Phone','+966 570345744'],['Location','Saudi Arabia (open to relocation and remote)'],['Portfolio','https://navinsharma.online'],['LinkedIn','https://www.linkedin.com/in/navin-sharma-uiuxdesigner'],['Behance','https://www.behance.net/navinsharma1'],['Dribbble','https://dribbble.com/navin123456789'],['Current title','UX Specialist (contract), Saudi Aramco — ended Nov 2026'],['Total experience','10 years'],['Notice period','Available immediately — no notice period'],['Education','B.Tech, Vinoba Bhave University, India (2012–2016)'],['Languages','English, Hindi (professional working proficiency)'],
  ['Headline','Senior UI/UX & SaaS Product Designer — 10 years in enterprise, SaaS, web and mobile; design systems, research and AI-assisted design.',1],
