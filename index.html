@@ -85,6 +85,7 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
   <div class="chips" id="regchips" role="group" aria-label="Country"></div>
   <div class="chips" id="sources" role="group" aria-label="Job site"></div>
   <input id="q" type="search" placeholder="Search title, company, city, skill…" aria-label="Search jobs">
+  <select id="age" aria-label="Posted within"><option value="99">Posted: any time</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option></select>
   <select id="sort" aria-label="Sort"><option value="match">Best match</option><option value="new">Newest posted</option></select>
   <select id="stf" aria-label="Status"><option value="">Not applied yet</option><option value="todo">Saved / not applied</option><option value="Saved">Saved</option><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Offer">Offer</option><option value="Not a fit">Not a fit</option><option value="Closed / not found">Closed / not found</option></select>
  </div>
@@ -213,7 +214,7 @@ a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
 .toast.on{transform:translate(-50%,0)}
 .ask{position:fixed;left:50%;bottom:20px;transform:translate(-50%,180%);width:min(560px,calc(100vw - 24px));background:var(--card);border:1px solid var(--or);box-shadow:var(--glow);border-radius:16px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;z-index:10;transition:transform .35s cubic-bezier(.2,.9,.3,1.3);font-weight:600}
 .ask.on{transform:translate(-50%,0)}.ask div{display:flex;gap:8px}
-.mk{flex:0 0 auto;padding:0 12px;color:var(--mint);border-color:color-mix(in srgb,var(--mint) 45%,transparent)}
+.mk{flex:0 0 auto;padding:0 12px;font-size:14px;color:var(--mut);border-style:dashed}.mk:hover{color:var(--mint);border-color:var(--mint);border-style:solid}
 </style>
 
 <div class="toast" id="toast" role="status"></div>
@@ -256,7 +257,7 @@ function ageLabel(j){const d=ageDays(j);return d>=99?(j.posted||''):d===0?'Poste
 function srcChips(){const c={};jobs.filter(open).forEach(j=>{const g=srcGroup(j);c[g]=(c[g]||0)+1});
  $('#sources').innerHTML=SRC.map(n=>`<button class="chip" data-s="${n}" aria-pressed="${n===source}">${n}${n==='All sites'?'':`<small>${c[n]||0}</small>`}</button>`).join('')}
 $('#sources').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;source=b.dataset.s;render()});
-['#q','#sort','#stf'].forEach(s=>$(s).addEventListener('input',render));
+['#q','#sort','#stf','#age'].forEach(s=>$(s).addEventListener('input',render));
 
 function foundT(j){const t=Date.parse(j.found||'');return isNaN(t)?0:t}
 function isNew(j){return foundT(j)>lastSeen}
@@ -270,13 +271,14 @@ function card(j,i){const h=hue(j.company),ap=isApplied(j);return `<article class
   <div class="ttl"><h3>${esc(j.title)}</h3><div class="co">${esc(j.company)} · ${esc(j.loc)}</div></div>${ring(j.match)}</div>
   <div class="tags">${ap?`<span class="tag ok">✓ ${esc(status[j.id])}</span>`:''}${isNew(j)&&!ap?'<span class="tag new">New</span>':''}${j.verified?`<span class="tag ok">✓ Verified ${esc(vdate(j))}</span>`:''}${j.posted?`<span class="tag${ageDays(j)<=3?' new':''}">${esc(ageLabel(j))}</span>`:''}<span class="tag">${esc(j.mode||'')}</span>${j.type&&j.type!=='Full-time'?`<span class="tag">${esc(j.type)}</span>`:''}${j.exp?`<span class="tag">${esc(j.exp)}</span>`:''}</div>
   <p class="why">${esc(j.why)}</p>
-  <div class="foot">${ap?'':`<button class="btn mk" data-mark="${esc(j.id)}" title="Mark as applied">✓ Applied</button>`}<select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STAT.map(s=>`<option value="${s}" ${((status[j.id]||'')===s)?'selected':''}>${s||'Not applied'}</option>`).join('')}</select>
+  <div class="foot">${ap?'':`<button class="btn mk" data-mark="${esc(j.id)}" title="Click once you have applied for this job">Mark as applied</button>`}<select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STAT.map(s=>`<option value="${s}" ${((status[j.id]||'')===s)?'selected':''}>${s||'Not applied'}</option>`).join('')}</select>
   <a class="btn pri go" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener" data-apply="${esc(j.id)}">${ap?'View job':'Apply on '+esc(srcGroup(j)==='Company sites'||srcGroup(j)==='Other boards'?j.source||'site':srcGroup(j))} ${ARROW}</a></div></article>`}
 
 function render(){
  regionTiles();regChips();srcChips();
  const q=$('#q').value.trim().toLowerCase(),sf=$('#stf').value;
  let v=jobs.filter(j=>(region==='all'||j.region===region)&&(source==='All sites'||srcGroup(j)===source)&&(!q||[j.title,j.company,j.loc,j.why,(j.tags||[]).join(' ')].join(' ').toLowerCase().includes(q)));
+ const ag=+$('#age').value;if(ag<99)v=v.filter(j=>ageDays(j)<=ag);
  if(!sf)v=v.filter(toApply);else if(sf==='todo')v=v.filter(j=>open(j)&&(!status[j.id]||status[j.id]==='Saved'));else v=v.filter(j=>status[j.id]===sf);
  v.sort($('#sort').value==='new'?(a,b)=>ageDays(a)-ageDays(b)||b.match-a.match:(a,b)=>b.match-a.match);
  const rn=REG.find(r=>r[0]===region)[1];
