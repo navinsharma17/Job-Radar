@@ -278,14 +278,15 @@ function dictationWhisper(){
     o.r.ondataavailable=function(e){if(e.data&&e.data.size)o.chunks.push(e.data)};
     o.r.start(200);return o;
   }
-  async function transcribe(blob,model){
+  async function transcribe(blob,model,tries){
     var key=localStorage.getItem('icl_groqkey')||'';
     if(!key){var k=prompt('Paste your free Groq key (starts with gsk_). Get it at console.groq.com > API Keys. It is saved only on this phone.');if(k&&k.trim()){key=k.trim();try{localStorage.setItem('icl_groqkey',key)}catch(e){}}else return ''}
     var fd=new FormData();fd.append('file',blob,'a.'+ext);fd.append('model',model);fd.append('language','en');fd.append('temperature','0');fd.append('response_format','json');
     fd.append('prompt','UX, UI, Figma, design system, stakeholders, wireframes, usability testing, case study, portfolio.');
     var res=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{authorization:'Bearer '+key},body:fd});
     if(res.status===401||res.status===403){try{localStorage.removeItem('icl_groqkey')}catch(e){}var e1=new Error('key');e1.code='not_granted';throw e1}
-    if((res.status===404||res.status===400)&&model!=='whisper-large-v3-turbo'){return transcribe(blob,'whisper-large-v3-turbo')}
+    if((res.status===404||res.status===400)&&model!=='whisper-large-v3-turbo'){return transcribe(blob,'whisper-large-v3-turbo',tries)}
+    if(res.status===429&&(tries||0)<2){var ra=parseFloat(res.headers.get('retry-after'))||4;await new Promise(function(r){setTimeout(r,Math.min(20,ra)*1000)});return transcribe(blob,model,(tries||0)+1)}
     if(!res.ok){var e2=new Error('HTTP '+res.status);e2.code=res.status===429?'rate_limited':'error';throw e2}
     var j=await res.json();return (j.text||'').trim();
   }
@@ -323,7 +324,7 @@ function dictationWhisper(){
       if(speaking&&now-lastVoice>600)endUtterance();
       else if(!speaking&&now-lastT>8000&&cur&&cur.chunks.length>40){lastT=now;var o=cur;cur=newRec();try{o.r.stop()}catch(e){}}
     }
-    if(speaking&&now-lastInterim>1700&&voiced>8)interim();
+    
     raf=requestAnimationFrame(loop);
   }
   return {
@@ -396,19 +397,26 @@ window.claude={use:async function(n){
   if(n==='dictation')return dictation();
   return null;
 }};
-window.addEventListener('icl-miderror',function(ev){var c=ev.detail&&ev.detail.code,st=document.getElementById('status');if(st){st.textContent=c==='rate_limited'?'Groq speech limit reached. Wait a few seconds, then keep talking.':c==='not_granted'?'Groq key or microphone not accepted. Check the key under Menu, then Groq key.':'Speech service had a problem. Check your internet and keep talking.';st.classList.add('err')}});
+window.addEventListener('icl-miderror',function(ev){var c=ev.detail&&ev.detail.code,st=document.getElementById('status');if(st){st.textContent=c==='rate_limited'?'Groq free speech limit reached (about 20 a minute, 2 hours of audio an hour). Wait a minute, or switch Speech to Phone in the menu.':c==='not_granted'?'Groq key or microphone not accepted. Check the key under Menu, then Groq key.':'Speech service had a problem. Check your internet and keep talking.';st.classList.add('err')}});
 /* API key button in the menu */
 window.addEventListener('load',function(){setTimeout(function(){
   var mb=document.getElementById('menuBody');if(!mb)return;
   var b=document.createElement('button');b.textContent='🔑 Groq key';
   b.onclick=function(){askKey(getKey()?'Change your saved key.':'')};
   mb.appendChild(b);
-  var eb=document.createElement('button');
+  var grp=document.createElement('div');grp.id='engGrp';
   function cur(){var e='';try{e=localStorage.getItem('icl_engine')||''}catch(x){}return e||(localStorage.getItem('icl_dgkey')?'deepgram':'whisper')}
-  function lab(){var e=cur();eb.textContent='🎙 Speech: '+(e==='deepgram'?'Deepgram (live, best)':e==='whisper'?'Whisper (accurate)':'Phone (instant, basic)')+'. Tap to switch'}lab();
-  eb.onclick=function(){var e=cur(),n=e==='deepgram'?'whisper':e==='whisper'?'phone':'deepgram';try{localStorage.setItem('icl_engine',n)}catch(x){}location.reload()};
-  mb.appendChild(eb);
-  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.4 · Calm screen, answers everything · 18 Dec 2026';mb.appendChild(vd);
+  var hd=document.createElement('div');hd.className='status';hd.style.cssText='font-weight:700;margin:6px 0 2px';hd.textContent='🎙 Speech recognition';grp.appendChild(hd);
+  [['deepgram','Deepgram','Live word by word, most accurate. Needs a free Deepgram key.'],['whisper','Whisper','Accurate, a short delay. Uses your Groq key.'],['phone','Phone','Instant but basic. No key needed.']].forEach(function(o){
+    var lb=document.createElement('label');lb.style.cssText='display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0;cursor:pointer;background:var(--card)';
+    var r=document.createElement('input');r.type='radio';r.name='eng';r.value=o[0];r.style.cssText='width:auto;margin-top:4px;accent-color:#ff6a1a';r.checked=cur()===o[0];
+    var tx=document.createElement('span');tx.innerHTML='<b>'+o[1]+'</b><br><small style="color:var(--mut);text-transform:none;font-weight:400;letter-spacing:0;font-size:12px">'+o[2]+'</small>';
+    r.onchange=function(){try{localStorage.setItem('icl_engine',o[0])}catch(x){}location.reload()};
+    lb.appendChild(r);lb.appendChild(tx);grp.appendChild(lb);
+  });
+  mb.appendChild(grp);
+  var kb=document.createElement('button');kb.textContent='🔑 Deepgram key';kb.onclick=function(){var k=prompt('Paste your free Deepgram key (console.deepgram.com). Saved only on this phone.',localStorage.getItem('icl_dgkey')||'');if(k&&k.trim()){try{localStorage.setItem('icl_dgkey',k.trim())}catch(x){}}};mb.appendChild(kb);
+  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.5 · Speech picker + saves Groq quota · 18 Dec 2026';mb.appendChild(vd);
   /* hide the "open in Claude" QR button: this is the installed app */
   var q=document.getElementById('qrBtn');if(q)q.style.display='none';
 },400)});
