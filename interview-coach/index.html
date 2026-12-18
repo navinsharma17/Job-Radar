@@ -57,6 +57,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .ab{font-size:var(--fs);line-height:1.5;white-space:pre-wrap;word-break:break-word;border-left:4px solid var(--or);padding:2px 0 2px 14px}
 .ab.wait{color:var(--mut);font-size:20px}
 .ab.wait::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--or);margin-left:10px;animation:blink 1s infinite}
+.ab.skip{font-size:14px;color:var(--mut);border-color:var(--line)}
 .ab.err{color:var(--red);font-size:18px;border-color:var(--red)}
 .turn+.turn{border-top:1px dashed var(--line);padding-top:18px}
 .idle{color:var(--mut);font-size:18px;text-align:center;margin:auto;padding:20px;max-width:480px}
@@ -257,60 +258,60 @@ function dictationWeb(){
 function dictationWhisper(){
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder))return null;
   var cbP=function(){},cbF=function(){},cbS=function(){};
-  var stream=null,ac=null,an=null,buf=null,rec=null,chunks=[],want=false,raf=0,mime='',ext='webm';
-  var speaking=false,voiced=0,lastVoice=0,sStart=0,floor=0.01,lastInterim=0,interimBusy=false,seq=0,sentSeq=0,lastT=0,model='whisper-large-v3-turbo';
+  var stream=null,ac=null,an=null,buf=null,cur=null,want=false,raf=0,mime='',ext='webm';
+  var speaking=false,voiced=0,lastVoice=0,sStart=0,floor=0.004,lastInterim=0,interimBusy=false,seq=0,lastT=0;
   var HALL=/^\W*(thank you\.?|thanks for watching\.?|thanks\.?|you|bye\.?|\.+)\W*$/i;
+  var LEAK=/job interview for a senior|terms: ux/i;
   function pickMime(){var c=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];for(var i=0;i<c.length;i++){if(MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(c[i])){ext=c[i].indexOf('mp4')>-1?'mp4':c[i].indexOf('ogg')>-1?'ogg':'webm';return c[i]}}return ''}
   function newRec(){
-    chunks=[];rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
-    rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
-    rec.start(200);
+    var o={chunks:[]};o.r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+    o.r.ondataavailable=function(e){if(e.data&&e.data.size)o.chunks.push(e.data)};
+    o.r.start(200);return o;
   }
-  async function transcribe(blob,final){
+  async function transcribe(blob,model){
     var key=localStorage.getItem('icl_groqkey')||'';
     if(!key){var k=prompt('Paste your free Groq key (starts with gsk_). Get it at console.groq.com > API Keys. It is saved only on this phone.');if(k&&k.trim()){key=k.trim();try{localStorage.setItem('icl_groqkey',key)}catch(e){}}else return ''}
     var fd=new FormData();fd.append('file',blob,'a.'+ext);fd.append('model',model);fd.append('language','en');fd.append('temperature','0');fd.append('response_format','json');
-    fd.append('prompt','Job interview for a senior UI UX designer. Terms: UX, UI, Figma, design system, stakeholders, wireframes, usability testing, case study, portfolio.');
+    fd.append('prompt','UX, UI, Figma, design system, stakeholders, wireframes, usability testing, case study, portfolio.');
     var res=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{authorization:'Bearer '+key},body:fd});
     if(res.status===401||res.status===403){try{localStorage.removeItem('icl_groqkey')}catch(e){}var e1=new Error('key');e1.code='not_granted';throw e1}
-    if(res.status===404||res.status===400){if(model!=='whisper-large-v3'){model='whisper-large-v3';return transcribe(blob,final)}}
+    if((res.status===404||res.status===400)&&model!=='whisper-large-v3-turbo'){return transcribe(blob,'whisper-large-v3-turbo')}
     if(!res.ok){var e2=new Error('HTTP '+res.status);e2.code=res.status===429?'rate_limited':'error';throw e2}
     var j=await res.json();return (j.text||'').trim();
   }
   function endUtterance(){
-    var dur=Date.now()-sStart,v=voiced;speaking=false;voiced=0;
-    var r=rec;if(!r)return;
-    var my=++seq;
-    r.onstop=function(){
-      var blob=new Blob(chunks,{type:mime||'audio/webm'});
-      if(want)newRec();
-      if(v<4||blob.size<2000)return;
-      transcribe(blob,true).then(function(t){
-        if(!t||HALL.test(t))return;
-        sentSeq=my;cbF({text:t});
+    var v=voiced;speaking=false;voiced=0;
+    var old=cur;if(!old)return;
+    cur=newRec(); /* start the next recorder first so no audio is lost between sentences */
+    seq++;
+    old.r.onstop=function(){
+      var blob=new Blob(old.chunks,{type:mime||'audio/webm'});
+      if(v<3||blob.size<1500){cbP({text:''});return}
+      transcribe(blob,'whisper-large-v3').catch(function(e){if(e&&e.code==='rate_limited')return transcribe(blob,'whisper-large-v3-turbo');throw e}).then(function(t){
+        if(!t||HALL.test(t)||LEAK.test(t)){cbP({text:''});return}
+        cbF({text:t});
       }).catch(function(e){window.dispatchEvent(new CustomEvent('icl-miderror',{detail:e}))});
     };
-    try{r.stop()}catch(e){}
+    try{old.r.stop()}catch(e){}
   }
   function interim(){
-    if(interimBusy||!rec||!speaking)return;interimBusy=true;lastInterim=Date.now();
-    var my=seq+1;
-    var blob=new Blob(chunks,{type:mime||'audio/webm'});
-    transcribe(blob,false).then(function(t){if(t&&speaking&&seq+1===my&&!HALL.test(t))cbP({text:t.replace(/[?.!]+\s*$/,''),noArm:true})}).catch(function(){}).then(function(){interimBusy=false});
+    if(interimBusy||!cur||!speaking)return;interimBusy=true;lastInterim=Date.now();
+    var my=seq;var blob=new Blob(cur.chunks,{type:mime||'audio/webm'});
+    transcribe(blob,'whisper-large-v3-turbo').then(function(t){if(t&&speaking&&seq===my&&!HALL.test(t)&&!LEAK.test(t))cbP({text:t.replace(/[?.!]+\s*$/,''),noArm:true})}).catch(function(){}).then(function(){interimBusy=false});
   }
   function loop(){
     if(!want)return;
     an.getFloatTimeDomainData(buf);
     var sum=0;for(var i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
     var rms=Math.sqrt(sum/buf.length),now=Date.now();
-    var th=Math.max(0.02,floor*3.2);
-    if(rms>th){
+    var onTh=Math.max(0.008,floor*3),offTh=Math.max(0.005,floor*1.8);
+    if(rms>(speaking?offTh:onTh)){
       if(!speaking){speaking=true;sStart=now;voiced=0;lastInterim=now}
       voiced++;lastVoice=now;
     }else{
-      floor=floor*0.98+rms*0.02;
-      if(speaking&&now-lastVoice>500)endUtterance();
-      else if(!speaking&&now-lastT>6000&&chunks.length>25){/* trim long silence so uploads stay small */lastT=now;try{rec.onstop=function(){if(want)newRec()};rec.stop()}catch(e){}}
+      floor=Math.min(0.03,floor*0.97+rms*0.03);
+      if(speaking&&now-lastVoice>600)endUtterance();
+      else if(!speaking&&now-lastT>8000&&cur&&cur.chunks.length>40){lastT=now;var o=cur;cur=newRec();try{o.r.stop()}catch(e){}}
     }
     if(speaking&&now-lastInterim>1700&&voiced>8)interim();
     raf=requestAnimationFrame(loop);
@@ -322,14 +323,60 @@ function dictationWhisper(){
       mime=pickMime();ac=new (window.AudioContext||window.webkitAudioContext)();
       if(ac.state==='suspended')try{await ac.resume()}catch(e){}
       var src=ac.createMediaStreamSource(stream);an=ac.createAnalyser();an.fftSize=1024;buf=new Float32Array(an.fftSize);src.connect(an);
-      want=true;speaking=false;voiced=0;lastT=Date.now();newRec();cbS({state:'listening'});raf=requestAnimationFrame(loop);
+      want=true;speaking=false;voiced=0;lastT=Date.now();cur=newRec();cbS({state:'listening'});raf=requestAnimationFrame(loop);
     },
-    stop:async function(){want=false;cancelAnimationFrame(raf);try{rec&&rec.state!=='inactive'&&rec.stop()}catch(e){}try{stream&&stream.getTracks().forEach(function(t){t.stop()})}catch(e){}try{ac&&ac.close()}catch(e){}cbS({state:'idle'})},
+    stop:async function(){want=false;cancelAnimationFrame(raf);try{cur&&cur.r.state!=='inactive'&&cur.r.stop()}catch(e){}try{stream&&stream.getTracks().forEach(function(t){t.stop()})}catch(e){}try{ac&&ac.close()}catch(e){}cbS({state:'idle'})},
+    onPartial:function(f){cbP=f},onFinal:function(f){cbF=f},onState:function(f){cbS=f}
+  };
+}
+
+function dictationDeepgram(){
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder&&window.WebSocket))return null;
+  var cbP=function(){},cbF=function(){},cbS=function(){};
+  var stream=null,rec=null,ws=null,want=false,acc='',ka=0,retry=0,mime='';
+  function key(){return localStorage.getItem('icl_dgkey')||''}
+  function pickMime(){var c=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];for(var i=0;i<c.length;i++){if(MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(c[i]))return c[i]}return ''}
+  function err(code){window.dispatchEvent(new CustomEvent('icl-miderror',{detail:{code:code}}))}
+  function flush(){var t=acc.trim();acc='';if(t)cbF({text:t});else cbP({text:''})}
+  function open(){
+    var url='wss://api.deepgram.com/v1/listen?model=nova-3&language=en&smart_format=true&punctuate=true&interim_results=true&endpointing=450&utterance_end_ms=1000&vad_events=true&keyterm=Figma&keyterm=UX&keyterm=UI&keyterm=stakeholders&keyterm=wireframes&keyterm=design%20system';
+    ws=new WebSocket(url,['token',key()]);
+    ws.onopen=function(){retry=0;if(rec&&rec.state==='inactive')try{rec.start(100)}catch(e){}};
+    ws.onmessage=function(ev){
+      var m;try{m=JSON.parse(ev.data)}catch(e){return}
+      if(m.type==='Results'){
+        var t=(m.channel&&m.channel.alternatives&&m.channel.alternatives[0]&&m.channel.alternatives[0].transcript||'').trim();
+        if(m.is_final){if(t)acc=(acc+' '+t).trim();if(m.speech_final)flush();else if(acc)cbP({text:acc,noArm:true})}
+        else if(t)cbP({text:(acc+' '+t).trim(),noArm:true});
+      }else if(m.type==='UtteranceEnd'){flush()}
+    };
+    ws.onerror=function(){};
+    ws.onclose=function(ev){
+      if(!want)return;
+      if(ev&&(ev.code===1008||ev.code===4001||ev.code===4003)){want=false;try{localStorage.removeItem('icl_dgkey')}catch(e){}cbS({state:'idle'});err('not_granted');return}
+      if(retry++<6)setTimeout(function(){if(want)open()},400*retry);else{want=false;cbS({state:'idle'});err('error')}
+    };
+  }
+  return {
+    start:async function(){
+      if(!key()){var k=prompt('Paste your free Deepgram key. Get it free at console.deepgram.com (no card, $200 credit). It is saved only on this phone.');if(k&&k.trim())localStorage.setItem('icl_dgkey',k.trim());else{var e0=new Error('no key');e0.code='not_granted';throw e0}}
+      try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true,channelCount:1}})}
+      catch(e){var er=new Error(e.name);er.code='not_granted';throw er}
+      mime=pickMime();rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+      rec.ondataavailable=function(e){if(e.data&&e.data.size&&ws&&ws.readyState===1)ws.send(e.data)};
+      want=true;acc='';open();
+      ka=setInterval(function(){if(ws&&ws.readyState===1)try{ws.send(JSON.stringify({type:'KeepAlive'}))}catch(e){}},8000);
+      cbS({state:'listening'});
+      if(ws.readyState===1)try{rec.start(100)}catch(e){}
+    },
+    stop:async function(){want=false;clearInterval(ka);try{rec&&rec.state!=='inactive'&&rec.stop()}catch(e){}try{ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'CloseStream'}));ws&&ws.close()}catch(e){}try{stream&&stream.getTracks().forEach(function(t){t.stop()})}catch(e){}cbS({state:'idle'})},
     onPartial:function(f){cbP=f},onFinal:function(f){cbF=f},onState:function(f){cbS=f}
   };
 }
 function dictation(){
   var eng='';try{eng=localStorage.getItem('icl_engine')||''}catch(e){}
+  if(!eng)eng=localStorage.getItem('icl_dgkey')?'deepgram':'whisper';
+  if(eng==='deepgram'){var d=dictationDeepgram();if(d)return d}
   if(eng!=='phone'){var w=dictationWhisper();if(w)return w}
   return dictationWeb();
 }
@@ -338,15 +385,19 @@ window.claude={use:async function(n){
   if(n==='dictation')return dictation();
   return null;
 }};
-window.addEventListener('icl-miderror',function(){var st=document.getElementById('status');if(st){st.textContent='Microphone permission was blocked. Allow the microphone for this app in your phone settings, or type the question below.';st.classList.add('err')}});
+window.addEventListener('icl-miderror',function(ev){var c=ev.detail&&ev.detail.code,st=document.getElementById('status');if(st){st.textContent=c==='rate_limited'?'Groq speech limit reached. Wait a few seconds, then keep talking.':c==='not_granted'?'Groq key or microphone not accepted. Check the key under Menu, then Groq key.':'Speech service had a problem. Check your internet and keep talking.';st.classList.add('err')}});
 /* API key button in the menu */
 window.addEventListener('load',function(){setTimeout(function(){
   var mb=document.getElementById('menuBody');if(!mb)return;
   var b=document.createElement('button');b.textContent='🔑 Groq key';
   b.onclick=function(){askKey(getKey()?'Change your saved key.':'')};
   mb.appendChild(b);
-  var eb=document.createElement('button');function lab(){var e='';try{e=localStorage.getItem('icl_engine')||''}catch(x){}eb.textContent=e==='phone'?'🎙 Speech: phone (instant, less accurate). Tap to switch':'🎙 Speech: Whisper (accurate). Tap to switch'}lab();
-  eb.onclick=function(){var e='';try{e=localStorage.getItem('icl_engine')||''}catch(x){}try{localStorage.setItem('icl_engine',e==='phone'?'whisper':'phone')}catch(x){}location.reload()};mb.appendChild(eb);
+  var eb=document.createElement('button');
+  function cur(){var e='';try{e=localStorage.getItem('icl_engine')||''}catch(x){}return e||(localStorage.getItem('icl_dgkey')?'deepgram':'whisper')}
+  function lab(){var e=cur();eb.textContent='🎙 Speech: '+(e==='deepgram'?'Deepgram (live, best)':e==='whisper'?'Whisper (accurate)':'Phone (instant, basic)')+'. Tap to switch'}lab();
+  eb.onclick=function(){var e=cur(),n=e==='deepgram'?'whisper':e==='whisper'?'phone':'deepgram';try{localStorage.setItem('icl_engine',n)}catch(x){}location.reload()};
+  mb.appendChild(eb);
+  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.2 · Deepgram + Whisper fixes · 18 Dec 2026';mb.appendChild(vd);
   /* hide the "open in Claude" QR button: this is the installed app */
   var q=document.getElementById('qrBtn');if(q)q.style.display='none';
 },400)});
@@ -527,7 +578,7 @@ function prompt(q){
   'ROLE: '+($('#role').value||'not given')+'\nCOMPANY: '+($('#co').value||'not given')+'\nJOB DESCRIPTION:\n'+($('#jd').value||'not given').slice(0,500)+'\n\nCANDIDATE RESUME / EXPERIENCE:\n'+($('#cv').value||'not given').slice(0,1800)+'\n\nPORTFOLIO LINK: '+($('#pl').value||'none')+'\nPORTFOLIO AND CASE STUDIES (what the candidate has published):\n'+(pfFor(q)||'none')+'\n\n'+
   (recent?'EARLIER IN THIS CONVERSATION:\n'+recent+'\n\n':'')+
   'WHAT WAS JUST HEARD (speech to text, may contain small errors):\n"'+q+'"\n\n'+
-  'RULES:\n1. If what was heard is not a question or a request for the candidate to speak (small talk, a statement, noise), reply with exactly SKIP.\n'+
+  'RULES:\n1. Answer anything an interviewer would say that invites a reply, even if it is a statement, a fragment or has speech errors. Reply with exactly SKIP only for pure noise, a lone greeting or words with no meaning.\n'+
   '2. Otherwise infer what the interviewer really means despite speech errors, and write the answer the way a calm, experienced professional would actually SAY it in conversation, in first person, in natural spoken '+$('#lang').value+'. It must sound human, not written and not like an AI.\n'+
   'VOICE: spoken and human: contractions, short plain sentences, one specific real detail from the resume or portfolio, honest about limits. Avoid: passionate, leverage, spearheaded, synergy, robust, seamless, Great question, three-part lists, closing slogans.\n'+
   '3. '+styleRule()+' Put the direct answer first so it can be read at once. In bullet styles, write each bullet as a short spoken talking point in the candidate own voice, not a formal statement.\n'+
@@ -568,7 +619,7 @@ async function ask(q){
       if(!t||t==='SKIP'||'SKIP'.indexOf(t)===0)return;
       var stick=nearBottom();turn.ab.className='ab';turn.ab.textContent=o.text;if(stick){var f=feed();f.scrollTop=f.scrollHeight}}});
     var txt=(r.text||'').trim();
-    if(txt==='SKIP'){turn.t.remove();turn.done=true;return}
+    if(txt==='SKIP'){turn.ab.className='ab skip';turn.ab.textContent='Not a question. Still listening.';turn.done=true;return}
     turn.ab.className='ab';turn.ab.textContent=txt;turn.done=true;
     addHist(q,txt);hist.push({q:q,a:txt});
   }catch(e){
@@ -616,7 +667,7 @@ function ui(){
   try{dict=await claude.use('dictation')}catch(e){dict=null}
   if(dict){
     dict.onPartial(function(o){if(myTurn)return;partial=o.text||'';showHeard();if($('#auto').checked&&/[?？]\s*$/.test((buf+' '+partial).trim()))flush();else if(!o.noArm)arm()});
-    dict.onFinal(function(o){if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:300)}});
+    dict.onFinal(function(o){if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:/[.!]\s*$/.test(buf)?300:900)}});
     dict.onState(function(s){listening=s.state==='listening';ui();setStatus(listening?'Listening. Place the phone or laptop near the speaker.':'Mic is off. Press Listen.')});
     $('#listen').disabled=false;
     if(sample)setStatus('Ready. Press Listen, then ask a question.');
