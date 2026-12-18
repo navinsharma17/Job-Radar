@@ -67,6 +67,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #pill{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 108px);z-index:9;background:var(--or);color:#fff;border-color:var(--or);border-radius:20px;font-weight:700;display:none}
 #pill.on{display:block}
 #strip canvas{width:96px;height:32px;flex:none}
+#stripSub{font-size:11px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#strip[data-k=bad]{border-color:#d63a2f}
 #stripTx{font-size:13px;font-weight:700;line-height:1.25}
 .note{margin:0 0 14px;font-size:13px;color:var(--mut)}
 .note button{font-size:12px;padding:3px 10px;margin-left:4px}
@@ -251,7 +253,7 @@ function dictationWeb(){
       if(want){setTimeout(function(){if(!want)return;rec=make();try{rec.start()}catch(e){setTimeout(function(){if(want){rec=make();try{rec.start()}catch(x){}}},500)}},120)}
       else cbS({state:'idle'});
     };
-    r.onerror=function(e){if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;cbS({state:'idle'});var er=new Error(e.error);er.code='not_granted';window.dispatchEvent(new CustomEvent('icl-miderror',{detail:er}))}};
+    r.onerror=function(e){if(e.error==='audio-capture'||e.error==='network')window.dispatchEvent(new CustomEvent('icl-miderror',{detail:{code:e.error==='network'?'network':'audio_capture'}}));if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;cbS({state:'idle'});var er=new Error(e.error);er.code='not_granted';window.dispatchEvent(new CustomEvent('icl-miderror',{detail:er}))}};
     return r;
   }
   return {
@@ -269,7 +271,7 @@ function dictationWhisper(){
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder))return null;
   var cbP=function(){},cbF=function(){},cbS=function(){};
   var stream=null,ac=null,an=null,buf=null,cur=null,want=false,raf=0,mime='',ext='webm';
-  var speaking=false,voiced=0,lastVoice=0,sStart=0,floor=0.004,lastInterim=0,interimBusy=false,seq=0,lastT=0;
+  var speaking=false,voiced=0,lastVoice=0,sStart=0,floor=0.004,lastInterim=0,interimBusy=false,seq=0,lastT=0,icount=0,calls=[];
   var HALL=/^\W*(thank you\.?|thanks for watching\.?|thanks\.?|you|bye\.?|\.+)\W*$/i;
   var LEAK=/job interview for a senior|terms: ux/i;
   function pickMime(){var c=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];for(var i=0;i<c.length;i++){if(MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(c[i])){ext=c[i].indexOf('mp4')>-1?'mp4':c[i].indexOf('ogg')>-1?'ogg':'webm';return c[i]}}return ''}
@@ -278,9 +280,9 @@ function dictationWhisper(){
     o.r.ondataavailable=function(e){if(e.data&&e.data.size)o.chunks.push(e.data)};
     o.r.start(200);return o;
   }
-  async function transcribe(blob,model,tries){
+  async function transcribe(blob,model,tries){var _n=Date.now();calls=calls.filter(function(x){return _n-x<60000});calls.push(_n);
     var key=localStorage.getItem('icl_groqkey')||'';
-    if(!key){var k=prompt('Paste your free Groq key (starts with gsk_). Get it at console.groq.com > API Keys. It is saved only on this phone.');if(k&&k.trim()){key=k.trim();try{localStorage.setItem('icl_groqkey',key)}catch(e){}}else return ''}
+    if(!key){var k=prompt('Paste your free Groq key (starts with gsk_). Get it at console.groq.com > API Keys. It is saved only on this phone.');if(k&&k.trim()){key=k.trim();try{localStorage.setItem('icl_groqkey',key)}catch(e){}}else{var e0=new Error('no key');e0.code='not_granted';throw e0}}
     var fd=new FormData();fd.append('file',blob,'a.'+ext);fd.append('model',model);fd.append('language','en');fd.append('temperature','0');fd.append('response_format','json');
     fd.append('prompt','UX, UI, Figma, design system, stakeholders, wireframes, usability testing, case study, portfolio.');
     var res=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{authorization:'Bearer '+key},body:fd});
@@ -291,7 +293,7 @@ function dictationWhisper(){
     var j=await res.json();return (j.text||'').trim();
   }
   function endUtterance(){
-    var v=voiced;speaking=false;voiced=0;
+    var v=voiced;speaking=false;voiced=0;window.__seg=(window.__seg||0)+1;
     var old=cur;if(!old)return;
     cur=newRec(); /* start the next recorder first so no audio is lost between sentences */
     seq++;
@@ -299,14 +301,14 @@ function dictationWhisper(){
       var blob=new Blob(old.chunks,{type:mime||'audio/webm'});
       if(v<3||blob.size<1500){cbP({text:''});return}
       transcribe(blob,'whisper-large-v3').catch(function(e){if(e&&e.code==='rate_limited')return transcribe(blob,'whisper-large-v3-turbo');throw e}).then(function(t){
-        if(!t||HALL.test(t)||LEAK.test(t)){cbP({text:''});return}
+        if(!t||HALL.test(t)||LEAK.test(t)){window.__empty=(window.__empty||0)+1;cbP({text:''});return}
         cbF({text:t});
       }).catch(function(e){window.dispatchEvent(new CustomEvent('icl-miderror',{detail:e}))});
     };
     try{old.r.stop()}catch(e){}
   }
   function interim(){
-    if(interimBusy||!cur||!speaking)return;interimBusy=true;lastInterim=Date.now();
+    if(interimBusy||!cur||!speaking||icount>=4||calls.length>=12)return;icount++;interimBusy=true;lastInterim=Date.now();
     var my=seq;var blob=new Blob(cur.chunks,{type:mime||'audio/webm'});
     transcribe(blob,'whisper-large-v3-turbo').then(function(t){if(t&&speaking&&seq===my&&!HALL.test(t)&&!LEAK.test(t))cbP({text:t.replace(/[?.!]+\s*$/,''),noArm:true})}).catch(function(){}).then(function(){interimBusy=false});
   }
@@ -317,7 +319,7 @@ function dictationWhisper(){
     var rms=Math.sqrt(sum/buf.length),now=Date.now();window.__lvl=rms;
     var onTh=Math.max(0.008,floor*3),offTh=Math.max(0.005,floor*1.8);
     if(rms>(speaking?offTh:onTh)){
-      if(!speaking){speaking=true;sStart=now;voiced=0;lastInterim=now}
+      if(!speaking){speaking=true;sStart=now;voiced=0;lastInterim=now;icount=0}
       voiced++;lastVoice=now;
     }else{
       floor=Math.min(0.03,floor*0.97+rms*0.03);
@@ -325,6 +327,7 @@ function dictationWhisper(){
       else if(!speaking&&now-lastT>8000&&cur&&cur.chunks.length>40){lastT=now;var o=cur;cur=newRec();try{o.r.stop()}catch(e){}}
     }
     
+    if(speaking&&now-lastInterim>1800&&voiced>8)interim();
     raf=requestAnimationFrame(loop);
   }
   return {
@@ -397,7 +400,7 @@ window.claude={use:async function(n){
   if(n==='dictation')return dictation();
   return null;
 }};
-window.addEventListener('icl-miderror',function(ev){var c=ev.detail&&ev.detail.code,st=document.getElementById('status');if(st){st.textContent=c==='rate_limited'?'Groq free speech limit reached (about 20 a minute, 2 hours of audio an hour). Wait a minute, or switch Speech to Phone in the menu.':c==='not_granted'?'Groq key or microphone not accepted. Check the key under Menu, then Groq key.':'Speech service had a problem. Check your internet and keep talking.';st.classList.add('err')}});
+window.addEventListener('icl-miderror',function(ev){var d=ev.detail||{},c=d.code,msg=c==='rate_limited'?'Groq speech limit reached. Wait a minute or pick Phone in the menu.':c==='not_granted'?'Key or microphone not accepted. Check the key and mic permission.':c==='audio_capture'?'No microphone found or it is busy. Close other apps using the mic.':c==='network'?'Speech service could not connect. Check your internet.':'Speech problem: '+(d.message||c||'unknown');window.__strip={t:msg,bad:true,until:Date.now()+12000};var st=document.getElementById('status');if(st){st.textContent=msg;st.classList.add('err')}});
 /* API key button in the menu */
 window.addEventListener('load',function(){setTimeout(function(){
   var mb=document.getElementById('menuBody');if(!mb)return;
@@ -416,7 +419,7 @@ window.addEventListener('load',function(){setTimeout(function(){
   });
   mb.appendChild(grp);
   var kb=document.createElement('button');kb.textContent='🔑 Deepgram key';kb.onclick=function(){var k=prompt('Paste your free Deepgram key (console.deepgram.com). Saved only on this phone.',localStorage.getItem('icl_dgkey')||'');if(k&&k.trim()){try{localStorage.setItem('icl_dgkey',k.trim())}catch(x){}}};mb.appendChild(kb);
-  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.5 · Speech picker + saves Groq quota · 18 Dec 2026';mb.appendChild(vd);
+  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.6 · Live words + mic status and errors · 18 Dec 2026';mb.appendChild(vd);
   /* hide the "open in Claude" QR button: this is the installed app */
   var q=document.getElementById('qrBtn');if(q)q.style.display='none';
 },400)});
@@ -463,7 +466,7 @@ $('#fbtn').onclick=function(){$('#app').classList.remove('focus');document.body.
 function fsize(d){var cur=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--fs'))||30;var n=Math.max(16,Math.min(64,cur+d));document.documentElement.style.setProperty('--fs',n+'px');save({fs:n})}
 $('#fsP').onclick=function(){fsize(4)};$('#fsM').onclick=function(){fsize(-4)};
 
-function setStatus(t,err){var s=$('#status');s.textContent=t;s.className=err?'status err':'status'}
+function setStatus(t,err){if(err)window.__strip={t:t,bad:true,until:Date.now()+12000};var s=$('#status');s.textContent=t;s.className=err?'status err':'status'}
 
 function loadJs(u){return new Promise(function(res,rej){var s=document.createElement('script');s.src=u;s.onload=res;s.onerror=function(){rej(new Error('load'))};document.head.appendChild(s)})}
 async function readFile(f){
@@ -540,7 +543,7 @@ var readingUntil=0,tickT=0;
 function liveBubble(t){
   var k=$('#tick');if(!k){k=document.createElement('div');k.id='tick';document.body.appendChild(k)}
   clearTimeout(tickT);
-  if(!t||myTurn||Date.now()<readingUntil||words(t).length<3){k.classList.remove('on');return}
+  if(!t||myTurn||Date.now()<readingUntil||words(t).length<2){k.classList.remove('on');return}
   var w=t.split(/\s+/);k.textContent='Hearing: '+(w.length>14?'… '+w.slice(-14).join(' '):t);k.classList.add('on');
   tickT=setTimeout(function(){k.classList.remove('on')},4000);
 }
@@ -675,8 +678,8 @@ function addNote(q){
 (function(){
   var st=document.createElement('div');st.id='strip';
   var cv=document.createElement('canvas');cv.width=240;cv.height=40;
-  var lb=document.createElement('div');lb.id='stripTx';
-  st.appendChild(cv);st.appendChild(lb);document.body.appendChild(st);
+  var lb=document.createElement('div');lb.id='stripTx';var sb=document.createElement('div');sb.id='stripSub';var col=document.createElement('div');col.style.cssText='min-width:0';col.appendChild(lb);col.appendChild(sb);
+  st.appendChild(cv);st.appendChild(col);document.body.appendChild(st);
   var ctx=cv.getContext('2d'),N=30,hs=new Array(N).fill(0.04),ph=0,last=0,shown=null,shownAt=0,sm=0.04;
   function state(){
     if(!listening)return {k:'off',c:'#9a948b',t:'Mic is off. Press Listen.'};
@@ -687,7 +690,10 @@ function addNote(q){
   }
   function frame(ts){
     var S0=state(),lv=Math.min(1,(window.__lvl||0)*14);if(!shown||S0.k===shown.k||ts-shownAt>1500){if(!shown||S0.k!==shown.k)shownAt=ts;shown=S0}var S=shown;
-    st.setAttribute('data-k',S.k);lb.textContent=S.t;lb.style.color=S.c;
+    var ov=window.__strip&&window.__strip.until>Date.now()?window.__strip:null;
+    st.setAttribute('data-k',ov?'bad':S.k);lb.textContent=ov?ov.t:S.t;lb.style.color=ov?'#d63a2f':S.c;
+    var eg='';try{eg=localStorage.getItem('icl_engine')||''}catch(x){}eg=eg||(localStorage.getItem('icl_dgkey')?'deepgram':'whisper');
+    sb.textContent=listening?(eg+(eg==='whisper'?' · sound '+(window.__seg||0)+' · blank '+(window.__empty||0):'')+' · heard '+(window.__heard||0)+' · mic '+(window.__lvl==null?'n/a':Math.round(Math.min(1,window.__lvl*14)*100)+'%')):'';
     if(ts-last>60){last=ts;ph+=0.25;
       var tgt=S.k==='off'?0.04:S.k==='think'?0.3:(window.__lvl==null?0.3:0.06+lv*0.5);
       sm=sm*0.75+Math.max(0.04,tgt)*0.25;hs.shift();hs.push(sm);
@@ -733,7 +739,7 @@ function ui(){
   try{dict=await claude.use('dictation')}catch(e){dict=null}
   if(dict){
     dict.onPartial(function(o){if(myTurn)return;partial=o.text||'';showHeard();if($('#auto').checked&&/[?？]\s*$/.test((buf+' '+partial).trim()))flush();else if(!o.noArm)arm()});
-    dict.onFinal(function(o){if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:/[.!]\s*$/.test(buf)?300:900)}});
+    dict.onFinal(function(o){window.__heard=(window.__heard||0)+1;if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:/[.!]\s*$/.test(buf)?300:900)}});
     dict.onState(function(s){listening=s.state==='listening';ui();setStatus(listening?'Listening. Place the phone or laptop near the speaker.':'Mic is off. Press Listen.')});
     $('#listen').disabled=false;
     if(sample)setStatus('Ready. Press Listen, then ask a question.');
