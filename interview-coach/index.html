@@ -46,6 +46,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .ans.wait::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--or);margin-left:10px;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.2}}
 .ans.err{color:var(--red);font-size:18px}
+.live{margin:0 0 22px;opacity:.95}
+.live .qb{background:var(--card);border:2px dashed var(--or);font-weight:500}
+.live .qb small::after{content:' · listening';}
+.live .qb i{display:inline-block;width:2px;height:1em;background:var(--or);margin-left:2px;vertical-align:text-bottom;animation:blink .8s infinite}
+.turn{margin:0 0 22px;animation:rise .25s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.qb{display:inline-block;max-width:92%;background:var(--or2);color:var(--ink);border-radius:16px 16px 16px 4px;padding:8px 14px;font-size:15px;font-weight:600;margin-bottom:8px}
+.qb small{display:block;color:var(--or);font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase}
+.ab{font-size:var(--fs);line-height:1.5;white-space:pre-wrap;word-break:break-word;border-left:4px solid var(--or);padding:2px 0 2px 14px}
+.ab.wait{color:var(--mut);font-size:20px}
+.ab.wait::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--or);margin-left:10px;animation:blink 1s infinite}
+.ab.err{color:var(--red);font-size:18px;border-color:var(--red)}
+.turn+.turn{border-top:1px dashed var(--line);padding-top:18px}
 .idle{color:var(--mut);font-size:18px;text-align:center;margin:auto;padding:20px;max-width:480px}
 .foot{display:flex;gap:6px;align-items:center}
 .foot input[type=text]{flex:1;min-width:0}
@@ -167,7 +180,7 @@ function askKey(msg){
   if(k&&k.trim()){try{localStorage.setItem(KEY,k.trim())}catch(e){}return k.trim()}
   return '';
 }
-var MODELS={quick:['openai/gpt-oss-20b','openai/gpt-oss-120b'],'default':['openai/gpt-oss-120b','openai/gpt-oss-20b']};
+var MODELS={quick:['meta-llama/llama-4-scout-17b-16e-instruct','openai/gpt-oss-120b','openai/gpt-oss-20b'],'default':['openai/gpt-oss-120b','openai/gpt-oss-20b']};
 async function callGroq(model,key,promptText,opts){
   var res=await fetch('https://api.groq.com/openai/v1/chat/completions',{
     method:'POST',signal:opts.signal,
@@ -208,18 +221,25 @@ async function sample(promptText,opts){
 function dictation(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR)return null;
-  var rec=null,want=false,cbP=function(){},cbF=function(){},cbS=function(){};
+  var rec=null,want=false,cbP=function(){},cbF=function(){},cbS=function(){},lastF='',lastT=0,gen=0;
   function make(){
-    var r=new SR();r.continuous=true;r.interimResults=true;r.lang=(navigator.language||'en-US');
+    var my=++gen,r=new SR();r.continuous=true;r.interimResults=true;r.lang=(navigator.language||'en-US');
     r.onresult=function(ev){
+      if(my!==gen)return;
       var interim='';
       for(var i=ev.resultIndex;i<ev.results.length;i++){
-        var t=ev.results[i][0].transcript;
-        if(ev.results[i].isFinal)cbF({text:t});else interim+=t;
+        var t=ev.results[i][0].transcript.trim();
+        if(ev.results[i].isFinal){
+          if(t&&!(t===lastF&&Date.now()-lastT<1500)){lastF=t;lastT=Date.now();cbF({text:t})}
+        }else interim+=t+' ';
       }
-      if(interim)cbP({text:interim});
+      if(interim.trim())cbP({text:interim.trim()});
     };
-    r.onend=function(){if(want){try{r.start()}catch(e){setTimeout(function(){if(want){rec=make();try{rec.start()}catch(x){}}},300)}}else cbS({state:'idle'})};
+    r.onend=function(){
+      if(my!==gen)return;
+      if(want){setTimeout(function(){if(!want)return;rec=make();try{rec.start()}catch(e){setTimeout(function(){if(want){rec=make();try{rec.start()}catch(x){}}},500)}},120)}
+      else cbS({state:'idle'});
+    };
     r.onerror=function(e){if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;cbS({state:'idle'});var er=new Error(e.error);er.code='not_granted';window.dispatchEvent(new CustomEvent('icl-miderror',{detail:er}))}};
     return r;
   }
@@ -229,7 +249,7 @@ function dictation(){
       rec.onstart=function(){cbS({state:'listening'});res()};
       try{rec.start()}catch(e){want=false;var er=new Error(e.message);er.code='error';rej(er)}
     })},
-    stop:async function(){want=false;try{rec&&rec.stop()}catch(e){}cbS({state:'idle'})},
+    stop:async function(){want=false;gen++;try{rec&&rec.stop()}catch(e){}cbS({state:'idle'})},
     onPartial:function(f){cbP=f},onFinal:function(f){cbF=f},onState:function(f){cbS=f}
   };
 }
@@ -348,18 +368,26 @@ var QANY=/\b(tell me|walk me|talk me|can you|could you|would you|do you|have you
 function looksQ(q){return /[?？]/.test(q)||QSTART.test(q)||QANY.test(q)}
 function words(t){return (t.toLowerCase().match(/[a-z0-9ऀ-ॿ]+/g)||[])}
 function isOwnSpeech(q){
-  var an=$('#ans');if(!an||an.classList.contains('wait')||an.querySelector('.idle'))return false;
-  var aw={};words(an.textContent).forEach(function(w){aw[w]=1});
+  var la=hist.length?hist[hist.length-1].a:'';if(!la)return false;
+  var aw={};words(la).forEach(function(w){aw[w]=1});
   var qw=words(q);if(qw.length<4)return false;
   var hit=0;qw.forEach(function(w){if(aw[w])hit++});
-  return hit/qw.length>=0.55;
+  return hit/qw.length>=0.8;
 }
 function setTurn(v){
   myTurn=v;clearTimeout(timer);buf='';partial='';showHeard();ui();
   setStatus(myTurn?'My turn: the mic ignores you while you answer. Tap the big button when the next question starts.':'Listening for the next question.');
 }
 $('#stopBtn').addEventListener('click',function(){if(dict&&listening)dict.stop().catch(function(){})});
-function showHeard(){var h=$('#heard');var t=(buf+' '+partial).trim();h.textContent='';var b=document.createElement('b');b.textContent=t||'What the mic hears shows here.';h.appendChild(b);h.scrollTop=h.scrollHeight}
+function liveBubble(t){
+  var f=$('#ans');if(!f)return;var l=$('#live');
+  if(!t||myTurn){if(l)l.remove();return}
+  var idle=$('#idle');if(idle)idle.remove();
+  if(!l){l=document.createElement('div');l.id='live';l.className='live';var qb=document.createElement('div');qb.className='qb';var sm=document.createElement('small');sm.textContent='Question';var tx=document.createElement('span');tx.id='liveTx';var cu=document.createElement('i');qb.appendChild(sm);qb.appendChild(tx);qb.appendChild(cu);l.appendChild(qb);f.appendChild(l)}
+  $('#liveTx').textContent=t;
+  f.scrollTop=f.scrollHeight;
+}
+function showHeard(){liveBubble((buf+' '+partial).trim());var h=$('#heard');var t=(buf+' '+partial).trim();h.textContent='';var b=document.createElement('b');b.textContent=t||'What the mic hears shows here.';h.appendChild(b);h.scrollTop=h.scrollHeight}
 
 function styleRule(){var m=$('#style').value;
   if(m==='short')return 'Write exactly 2 short sentences, about 40 words in total.';
@@ -414,7 +442,7 @@ function pfFor(q){
 function prompt(q){
   var recent=hist.slice(-1).map(function(x){return 'Interviewer: '+x.q+'\nCandidate answered: '+x.a.slice(0,300)}).join('\n\n');
   return 'You are a live interview answer coach. A person is speaking out loud in an interview, practice session or call. Everyone present knows an AI assistant is being used.\n'+
-  'ROLE: '+($('#role').value||'not given')+'\nCOMPANY: '+($('#co').value||'not given')+'\nJOB DESCRIPTION:\n'+($('#jd').value||'not given').slice(0,800)+'\n\nCANDIDATE RESUME / EXPERIENCE:\n'+($('#cv').value||'not given').slice(0,2500)+'\n\nPORTFOLIO LINK: '+($('#pl').value||'none')+'\nPORTFOLIO AND CASE STUDIES (what the candidate has published):\n'+(pfFor(q)||'none')+'\n\n'+
+  'ROLE: '+($('#role').value||'not given')+'\nCOMPANY: '+($('#co').value||'not given')+'\nJOB DESCRIPTION:\n'+($('#jd').value||'not given').slice(0,500)+'\n\nCANDIDATE RESUME / EXPERIENCE:\n'+($('#cv').value||'not given').slice(0,1800)+'\n\nPORTFOLIO LINK: '+($('#pl').value||'none')+'\nPORTFOLIO AND CASE STUDIES (what the candidate has published):\n'+(pfFor(q)||'none')+'\n\n'+
   (recent?'EARLIER IN THIS CONVERSATION:\n'+recent+'\n\n':'')+
   'WHAT WAS JUST HEARD (speech to text, may contain small errors):\n"'+q+'"\n\n'+
   'RULES:\n1. If what was heard is not a question or a request for the candidate to speak (small talk, a statement, noise), reply with exactly SKIP.\n'+
@@ -432,39 +460,48 @@ function addHist(q,a){
   var ha=document.createElement('div');ha.className='ha';ha.textContent=a;
   d.appendChild(hq);d.appendChild(ha);l.insertBefore(d,l.firstChild);
 }
-var prev=null;
-function show(q,a,cls){
-  var idle=$('#idle');if(idle)idle.remove();
-  $('#qline').style.display='block';$('#qtext').textContent=q;
-  var an=$('#ans');an.className='ans'+(cls?' '+cls:'');an.textContent=a;an.scrollTop=0;
+var cur=null;
+function feed(){return $('#ans')}
+function nearBottom(){var f=feed();return f.scrollHeight-f.scrollTop-f.clientHeight<160}
+function addTurn(q,a,cls){
+  var f=feed(),idle=$('#idle');if(idle)idle.remove();var lv=$('#live');if(lv)lv.remove();
+  var t=document.createElement('div');t.className='turn';
+  var qb=document.createElement('div');qb.className='qb';
+  var sm=document.createElement('small');sm.textContent='Question';qb.appendChild(sm);qb.appendChild(document.createTextNode(q));
+  var ab=document.createElement('div');ab.className='ab'+(cls?' '+cls:'');ab.textContent=a||'';
+  t.appendChild(qb);t.appendChild(ab);f.appendChild(t);
+  f.scrollTo({top:t.offsetTop-f.offsetTop-8,behavior:'smooth'});
+  return {t:t,ab:ab};
 }
 async function ask(q){
   q=(q||'').trim();if(!q||!sample)return;
-  if(ctl)ctl.abort();var pa=prepared(q);if(pa){ctl=null;show(q,pa);addHist(q,pa);hist.push({q:q,a:pa});return}ctl=new AbortController();var my=ctl;
-  prev=hist.length?{q:hist[hist.length-1].q,a:hist[hist.length-1].a}:null;
-  show(q,'Thinking','wait');
-  var first=true;
+  if(ctl)ctl.abort();
+  if(cur&&!cur.done){if(cur.ab.className.indexOf('wait')>-1||!cur.ab.textContent.trim())cur.t.remove();else cur.ab.textContent+=' …'}
+  var pa=prepared(q);if(pa){ctl=null;var tp=addTurn(q,pa);tp.done=true;cur=tp;addHist(q,pa);hist.push({q:q,a:pa});return}
+  ctl=new AbortController();var my=ctl;
+  var turn=addTurn(q,'Thinking','wait');cur=turn;
   try{
     var r=await sample(prompt(q),{modelTier:'quick',cache:false,signal:my.signal,onText:function(o){
       if(my.signal.aborted)return;var t=(o.text||'').trim();
       if(!t||t==='SKIP'||'SKIP'.indexOf(t)===0)return;
-      var an=$('#ans');an.className='ans';an.textContent=o.text;an.scrollTop=an.scrollHeight}});
+      var stick=nearBottom();turn.ab.className='ab';turn.ab.textContent=o.text;if(stick){var f=feed();f.scrollTop=f.scrollHeight}}});
     var txt=(r.text||'').trim();
-    if(txt==='SKIP'){if(prev)show(prev.q,prev.a);else{$('#qline').style.display='none';var an=$('#ans');an.className='ans';an.innerHTML='';var d=document.createElement('div');d.className='idle';d.textContent='That did not sound like a question. Keep listening.';an.appendChild(d)}return}
-    $('#ans').className='ans';$('#ans').textContent=txt;
+    if(txt==='SKIP'){turn.t.remove();turn.done=true;return}
+    turn.ab.className='ab';turn.ab.textContent=txt;turn.done=true;
     addHist(q,txt);hist.push({q:q,a:txt});
   }catch(e){
     if(my.signal.aborted)return;
     var msg='Could not get an answer. Press Answer now to try again.';
     if(e&&e.code==='rate_limited')msg='Too many requests right now. Wait a few seconds and press Answer now.';
-    if(e&&e.code==='not_granted')msg='Permission to use Claude was declined for this page.';
-    show(q,msg,'err');
+    if(e&&e.code==='not_granted')msg='The Groq key was not accepted. Open Menu, then Groq key, and paste a new one.';
+    turn.ab.className='ab err';turn.ab.textContent=msg;turn.done=true;
   }
 }
 
+
 var LQ='',LT=0;
-function flush(force){clearTimeout(timer);var q=(buf+' '+partial).trim();buf='';partial='';showHeard();if(q.split(/\s+/).length<3)return;if(force&&force.type==='click'){ask(q);return}if(myTurn||isOwnSpeech(q)||!looksQ(q))return;var nq=words(q).join(' ');if(nq&&nq===LQ&&Date.now()-LT<6000)return;LQ=nq;LT=Date.now();ask(q)}
-function arm(){clearTimeout(timer);if(!$('#auto').checked)return;timer=setTimeout(function(){flush()},250)}
+function flush(force){clearTimeout(timer);var q=(buf+' '+partial).trim();buf='';partial='';showHeard();if(q.split(/\s+/).length<3)return;if(force&&force.type==='click'){ask(q);return}if(myTurn||isOwnSpeech(q))return;var nq=words(q).join(' ');if(nq&&nq===LQ&&Date.now()-LT<4000)return;LQ=nq;LT=Date.now();ask(q)}
+function arm(){clearTimeout(timer);if(!$('#auto').checked)return;timer=setTimeout(function(){flush()},1300)}
 
 $('#listen').addEventListener('click',function(){
   if(!dict)return;
@@ -497,7 +534,7 @@ function ui(){
   try{dict=await claude.use('dictation')}catch(e){dict=null}
   if(dict){
     dict.onPartial(function(o){if(myTurn)return;partial=o.text||'';showHeard();if($('#auto').checked&&/[?？]\s*$/.test((buf+' '+partial).trim()))flush();else arm()});
-    dict.onFinal(function(o){if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked&&/[?？]\s*$/.test(buf)){flush()}else arm()});
+    dict.onFinal(function(o){if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:300)}});
     dict.onState(function(s){listening=s.state==='listening';ui();setStatus(listening?'Listening. Place the phone or laptop near the speaker.':'Mic is off. Press Listen.')});
     $('#listen').disabled=false;
     if(sample)setStatus('Ready. Press Listen, then ask a question.');
