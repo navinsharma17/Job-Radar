@@ -419,7 +419,7 @@ window.addEventListener('load',function(){setTimeout(function(){
   });
   mb.appendChild(grp);
   var kb=document.createElement('button');kb.textContent='🔑 Deepgram key';kb.onclick=function(){var k=prompt('Paste your free Deepgram key (console.deepgram.com). Saved only on this phone.',localStorage.getItem('icl_dgkey')||'');if(k&&k.trim()){try{localStorage.setItem('icl_dgkey',k.trim())}catch(x){}}};mb.appendChild(kb);
-  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.6 · Live words + mic status and errors · 18 Dec 2026';mb.appendChild(vd);
+  var vd=document.createElement('div');vd.className='status';vd.style.cssText='text-align:center;margin-top:8px;opacity:.8';vd.textContent='Version 1.7 · Waits for full question · 18 Dec 2026';mb.appendChild(vd);
   /* hide the "open in Claude" QR button: this is the installed app */
   var q=document.getElementById('qrBtn');if(q)q.style.display='none';
 },400)});
@@ -705,8 +705,9 @@ function addNote(q){
   requestAnimationFrame(frame);
 })();
 var LQ='',LT=0;
-function flush(force){clearTimeout(timer);var q=(buf+' '+partial).trim();buf='';partial='';showHeard();if(q.split(/\s+/).length<3)return;if(force&&force.type==='click'){ask(q);return}if(myTurn)return;if(isOwnSpeech(q)){readingUntil=Date.now()+4000;return}if(!looksQ(q)&&words(q).length<5)return;var nq=words(q).join(' ');if(nq&&nq===LQ&&Date.now()-LT<4000)return;LQ=nq;LT=Date.now();ask(q)}
-function arm(){clearTimeout(timer);if(!$('#auto').checked)return;timer=setTimeout(function(){flush()},1300)}
+function flush(force){clearTimeout(timer);var q=(buf+' '+partial).trim();buf='';partial='';showHeard();if(q.split(/\s+/).length<4&&!/[?？]\s*$/.test(q)&&!(force&&force.type==='click'))return;if(q.split(/\s+/).length<3)return;if(force&&force.type==='click'){ask(q);return}if(myTurn)return;if(isOwnSpeech(q)){readingUntil=Date.now()+4000;return}if(!looksQ(q)&&words(q).length<5)return;var nq=words(q).join(' ');if(nq&&nq===LQ&&Date.now()-LT<4000)return;LQ=nq;LT=Date.now();ask(q)}
+function waitMs(){var t=(buf+' '+partial).trim(),n=t.split(/\s+/).length;if(/[?？]\s*$/.test(t)&&n>=4)return 0;if(n<6)return 2600;if(/[.!]\s*$/.test(t))return 600;return 1400}
+function arm(){clearTimeout(timer);if(!$('#auto').checked)return;timer=setTimeout(function(){flush()},waitMs())}
 
 $('#listen').addEventListener('click',function(){
   if(!dict)return;
@@ -739,7 +740,7 @@ function ui(){
   try{dict=await claude.use('dictation')}catch(e){dict=null}
   if(dict){
     dict.onPartial(function(o){if(myTurn)return;partial=o.text||'';showHeard();if($('#auto').checked&&/[?？]\s*$/.test((buf+' '+partial).trim()))flush();else if(!o.noArm)arm()});
-    dict.onFinal(function(o){window.__heard=(window.__heard||0)+1;if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},/[?？]\s*$/.test(buf)?0:/[.!]\s*$/.test(buf)?300:900)}});
+    dict.onFinal(function(o){window.__heard=(window.__heard||0)+1;if(myTurn)return;buf=(buf+' '+(o.text||'')).trim();partial='';showHeard();if($('#auto').checked){clearTimeout(timer);timer=setTimeout(function(){flush()},waitMs())}});
     dict.onState(function(s){listening=s.state==='listening';ui();setStatus(listening?'Listening. Place the phone or laptop near the speaker.':'Mic is off. Press Listen.')});
     $('#listen').disabled=false;
     if(sample)setStatus('Ready. Press Listen, then ask a question.');
